@@ -530,8 +530,8 @@ export class BuildingService {
             const conditions = await predicate(apiId);
             if (!conditions) return null;
 
-            const appNode = await AppService.getInstance().getBuildingAppById(apiId);
-            return appNode ? appNode : null;
+            const apiNode = await APIService.getInstance().getApiRouteById(apiId, BUILDING_API_GROUP_TYPE);
+            return apiNode ? apiNode : null;
         });
 
         const apiNodes = await Promise.all(promises);

@@ -445,8 +445,8 @@ class BuildingService {
             const conditions = await predicate(apiId);
             if (!conditions)
                 return null;
-            const appNode = await _1.AppService.getInstance().getBuildingAppById(apiId);
-            return appNode ? appNode : null;
+            const apiNode = await _1.APIService.getInstance().getApiRouteById(apiId, constant_1.BUILDING_API_GROUP_TYPE);
+            return apiNode ? apiNode : null;
         });
         const apiNodes = await Promise.all(promises);
         return apiNodes.filter(Boolean); // Filter out nulls
