@@ -51,9 +51,21 @@ export function initSwagger(app: express.Express) {
 export function useApiMiddleWare(app: express.Express) {
     app.use(express.json({ limit: '500mb' }));
     app.use(express.urlencoded({ extended: true, limit: '500mb' }));
+    app.use(defaultBody);
+}
+
+// Express 5 leaves req.body undefined when no parser ran; Express 4 (body-parser 1) set it to {}
+export function defaultBody(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (req.body === undefined) req.body = {};
+    next();
 }
 
 export function errorHandler(err: unknown, req: express.Request, res: express.Response, next: express.NextFunction): express.Response | void {
+    if (res.headersSent) { // the response has already started: nothing more can be sent
+        console.error(err);
+        return;
+    }
+
     if (err instanceof ValidateError) {
         return res.status(HTTP_CODES.BAD_REQUEST).send(_formatValidationError(err));
     }

@@ -38,6 +38,7 @@ import { errorHandler, initSwagger, useApiMiddleWare, useProxyToHub, useViewMidd
 export default async function launchExpressServer(serverPort: string, serverProtocol: "http" | "https" = "http") {
 
 	var app = express();
+	app.set('query parser', 'extended'); // Express 4 default (qs): nested objects and arrays in query strings
 	app.use(morgan(':method :url :status :response-time ms', {
     stream: process.stdout, // UTF-8 already
 	})); // Log HTTP requests to the console

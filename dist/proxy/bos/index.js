@@ -69,15 +69,17 @@ const utils_2 = require("../../utils/pam_v1_utils/utils");
 const AuthError_1 = require("../../security/AuthError");
 const api_exception_1 = require("../../utils/pam_v1_utils/api_exception");
 const bodyParser = __importStar(require("body-parser"));
+const expressMiddlewares_1 = require("../../utils/expressMiddlewares");
 const atob_1 = __importDefault(require("atob"));
 function configureProxy(app, useV1 = false) {
     if (useV1)
         _useV1Routes(app);
     let apiData = { url: "", clientId: "", secretId: "", token: "" };
     const uri = !useV1 ? constant_1.BOS_BASE_URI_V2 : `(${constant_1.BOS_BASE_URI_V1}|${constant_1.BOS_BASE_URI_V1_2})`;
-    app.all(`(${uri}/:building_id/*|${uri}/:building_id)`, async (req, res, next) => {
+    const routes = (!useV1 ? [constant_1.BOS_BASE_URI_V2] : [constant_1.BOS_BASE_URI_V1, constant_1.BOS_BASE_URI_V1_2]).map((base) => `${base}/:building_id{/*splat}`);
+    app.all(routes, async (req, res, next) => {
         try {
-            const { building_id } = req.params;
+            const building_id = req.params.building_id;
             req["endpoint"] = (0, utils_1.formatUri)(req.url, uri);
             //////////////////////////////////////////////
             //   Check if user has access to building
@@ -122,7 +124,7 @@ function configureProxy(app, useV1 = false) {
             if (useV1) {
                 const apiExc = new api_exception_1.APIException(error.code || constant_1.HTTP_CODES.UNAUTHORIZED, error.message);
                 const err = utils_2.Utils.getErrObj(apiExc, "");
-                return res.status(err.code).send(err.msg);
+                return res.status(Number.isInteger(err.code) ? err.code : constant_1.HTTP_CODES.INTERNAL_ERROR).send(err.msg);
             }
             return res.status(constant_1.HTTP_CODES.UNAUTHORIZED).send(error.message);
         }
@@ -157,7 +159,7 @@ function _useV1Routes(app) {
     app.get("/v1/building/:building_id", (req, res) => {
         const { building_id } = req.params;
     });
-    app.post("/v1/oauth/token", bodyParser.json(), bodyParser.urlencoded({ extended: true }), async (req, res) => {
+    app.post("/v1/oauth/token", bodyParser.json(), bodyParser.urlencoded({ extended: true }), expressMiddlewares_1.defaultBody, async (req, res) => {
         // res.redirect(307, `${PAM_BASE_URI}/auth`)
         try {
             let credential = req.body;
@@ -169,7 +171,8 @@ function _useV1Routes(app) {
             return res.status(code).send(formatResponse(data, credential));
         }
         catch (error) {
-            res.status(error.code || constant_1.HTTP_CODES.UNAUTHORIZED).send({
+            const status = error.code || constant_1.HTTP_CODES.UNAUTHORIZED;
+            res.status(Number.isInteger(status) ? status : constant_1.HTTP_CODES.INTERNAL_ERROR).send({
                 code: error.code || constant_1.HTTP_CODES.UNAUTHORIZED,
                 message: error.code || "Invalid  client_id or client_secret",
                 description: error.description || "Invalid credential",

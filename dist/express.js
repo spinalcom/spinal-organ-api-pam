@@ -72,6 +72,7 @@ const bos_1 = __importDefault(require("./proxy/bos"));
 const expressMiddlewares_1 = require("./utils/expressMiddlewares");
 async function launchExpressServer(serverPort, serverProtocol = "http") {
     var app = (0, express_1.default)();
+    app.set('query parser', 'extended'); // Express 4 default (qs): nested objects and arrays in query strings
     app.use((0, morgan_1.default)(':method :url :status :response-time ms', {
         stream: process.stdout, // UTF-8 already
     })); // Log HTTP requests to the console

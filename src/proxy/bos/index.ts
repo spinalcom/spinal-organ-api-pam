@@ -33,6 +33,7 @@ import axios from "axios";
 import { AuthError } from "../../security/AuthError";
 import { APIException } from "../../utils/pam_v1_utils/api_exception";
 import * as bodyParser from "body-parser";
+import { defaultBody } from "../../utils/expressMiddlewares";
 import atob from "atob";
 
 interface IApiData {
@@ -51,9 +52,11 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 
 	const uri = !useV1 ? BOS_BASE_URI_V2 : `(${BOS_BASE_URI_V1}|${BOS_BASE_URI_V1_2})`;
 
-	app.all(`(${uri}/:building_id/*|${uri}/:building_id)`, async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+	const routes = (!useV1 ? [BOS_BASE_URI_V2] : [BOS_BASE_URI_V1, BOS_BASE_URI_V1_2]).map((base) => `${base}/:building_id{/*splat}`);
+
+	app.all(routes, async (req: express.Request, res: express.Response, next: express.NextFunction) => {
 		try {
-			const { building_id } = req.params;
+			const building_id = req.params.building_id as string;
 			req["endpoint"] = formatUri(req.url, uri);
 
 			//////////////////////////////////////////////
@@ -104,7 +107,7 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 			if (useV1) {
 				const apiExc = new APIException(error.code || HTTP_CODES.UNAUTHORIZED, error.message);
 				const err = Utils.getErrObj(apiExc, "");
-				return res.status(err.code).send(err.msg);
+				return res.status(Number.isInteger(err.code) ? err.code : HTTP_CODES.INTERNAL_ERROR).send(err.msg);
 			}
 			return res.status(HTTP_CODES.UNAUTHORIZED).send(error.message);
 		}
@@ -144,7 +147,7 @@ function _useV1Routes(app: express.Application) {
 		const { building_id } = req.params;
 	});
 
-	app.post("/v1/oauth/token", bodyParser.json(), bodyParser.urlencoded({ extended: true }), async (req: express.Request, res: express.Response) => {
+	app.post("/v1/oauth/token", bodyParser.json(), bodyParser.urlencoded({ extended: true }), defaultBody, async (req: express.Request, res: express.Response) => {
 		// res.redirect(307, `${PAM_BASE_URI}/auth`)
 
 		try {
@@ -157,7 +160,8 @@ function _useV1Routes(app: express.Application) {
 
 			return res.status(code).send(formatResponse(data, credential));
 		} catch (error) {
-			res.status(error.code || HTTP_CODES.UNAUTHORIZED).send({
+			const status = error.code || HTTP_CODES.UNAUTHORIZED;
+			res.status(Number.isInteger(status) ? status : HTTP_CODES.INTERNAL_ERROR).send({
 				code: error.code || HTTP_CODES.UNAUTHORIZED,
 				message: error.code || "Invalid  client_id or client_secret",
 				description: error.description || "Invalid credential",

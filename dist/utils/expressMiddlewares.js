@@ -37,6 +37,7 @@ exports.useProxyToHub = useProxyToHub;
 exports.useViewMiddleWare = useViewMiddleWare;
 exports.initSwagger = initSwagger;
 exports.useApiMiddleWare = useApiMiddleWare;
+exports.defaultBody = defaultBody;
 exports.errorHandler = errorHandler;
 /////////////////////////////////////
 //          Middleware             //
@@ -80,8 +81,19 @@ function initSwagger(app) {
 function useApiMiddleWare(app) {
     app.use(express.json({ limit: '500mb' }));
     app.use(express.urlencoded({ extended: true, limit: '500mb' }));
+    app.use(defaultBody);
+}
+// Express 5 leaves req.body undefined when no parser ran; Express 4 (body-parser 1) set it to {}
+function defaultBody(req, res, next) {
+    if (req.body === undefined)
+        req.body = {};
+    next();
 }
 function errorHandler(err, req, res, next) {
+    if (res.headersSent) { // the response has already started: nothing more can be sent
+        console.error(err);
+        return;
+    }
     if (err instanceof tsoa_1.ValidateError) {
         return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send(_formatValidationError(err));
     }
