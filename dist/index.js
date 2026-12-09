@@ -22,12 +22,15 @@
  * with this file. If not, see
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const path = require("path");
 const spinal_core_connectorjs_type_1 = require("spinal-core-connectorjs_type");
-const servervicesInitializer_1 = require("./utils/servervicesInitializer");
-const express_1 = require("./express");
-const spinal_lib_organ_monitoring_1 = require("spinal-lib-organ-monitoring");
+const servervicesInitializer_1 = __importDefault(require("./utils/servervicesInitializer"));
+const express_1 = __importDefault(require("./express"));
+const spinal_lib_organ_monitoring_1 = __importDefault(require("spinal-lib-organ-monitoring"));
 const initializeDatabase_1 = require("./utils/initializeDatabase");
 const constant_1 = require("./constant");
 const services_1 = require("./services");

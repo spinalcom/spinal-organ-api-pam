@@ -22,9 +22,9 @@
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
 
-import * as cors from 'cors';
-import * as express from 'express';
-import * as morgan from 'morgan';
+import cors from "cors";
+import express from "express";
+import morgan from "morgan";
 import * as https from "https";
 import * as fs from "fs";
 

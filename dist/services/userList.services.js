@@ -22,13 +22,49 @@
  * with this file. If not, see
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserListService = void 0;
-const axios_1 = require("axios");
+const axios_1 = __importDefault(require("axios"));
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
 const constant_1 = require("../constant");
-const fileLog = require("log-to-file");
-const path = require("path");
+const log_to_file_1 = __importDefault(require("log-to-file"));
+const path = __importStar(require("path"));
 const token_service_1 = require("./token.service");
 const authorization_service_1 = require("./authorization.service");
 const userListUtils_1 = require("../utils/userListUtils");
@@ -214,7 +250,7 @@ class UserListService {
         const password = (0, userListUtils_1.generatePassword)(10);
         const userName = constant_1.ADMIN_USERNAME;
         // add admin credential to ".admin.log" file
-        fileLog(JSON.stringify({ userName, password }), path.resolve(__dirname, "../../.admin.log"));
+        (0, log_to_file_1.default)(JSON.stringify({ userName, password }), path.resolve(__dirname, "../../.admin.log"));
         const userNode = await (0, userListUtils_1.createNewUserNode)(userName, password);
         return this.context.addChildInContext(userNode, constant_1.CONTEXT_TO_ADMIN_USER_RELATION, constant_1.PTR_LST_TYPE, this.context);
     }

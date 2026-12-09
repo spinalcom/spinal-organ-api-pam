@@ -26,7 +26,7 @@ import axios from "axios";
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
 import { USER_LIST_CONTEXT_TYPE, USER_LIST_CONTEXT_NAME, ADMIN_USERNAME, PTR_LST_TYPE, CONTEXT_TO_ADMIN_USER_RELATION, HTTP_CODES, CONTEXT_TO_USER_RELATION_NAME, USER_TO_FAVORITE_APP_RELATION } from "../constant";
 import { IUserCredential, IUserToken } from "../interfaces";
-import * as fileLog from "log-to-file";
+import fileLog from "log-to-file";
 import * as path from "path";
 import { TokenService } from "./token.service";
 import { authorizationInstance } from "./authorization.service";

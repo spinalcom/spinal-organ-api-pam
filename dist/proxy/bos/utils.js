@@ -22,6 +22,9 @@
  * with this file. If not, see
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.proxyOptions = void 0;
 exports.isTryingToDownloadSvf = isTryingToDownloadSvf;
@@ -41,7 +44,7 @@ const services_1 = require("../../services");
 const utils_1 = require("../../utils/pam_v1_utils/utils");
 const correspondance_1 = require("./correspondance");
 const api_exception_1 = require("../../utils/pam_v1_utils/api_exception");
-const authorization_service_1 = require("../../services/authorization.service");
+const authorization_service_1 = __importDefault(require("../../services/authorization.service"));
 const apiServerEndpoint = "/api/v1/";
 function isTryingToDownloadSvf(req) {
     if (/\BIM\/file/.test(req.endpoint)) {

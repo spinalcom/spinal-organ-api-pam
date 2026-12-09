@@ -1,3 +1,4 @@
+"use strict";
 /*
  * Copyright 2023 SpinalCom - www.spinalcom.com
  *

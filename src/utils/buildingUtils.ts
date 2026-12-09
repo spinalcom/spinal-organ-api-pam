@@ -1,7 +1,7 @@
 import axios from "axios";
 import { BUILDING_TYPE } from "../constant";
 import { IBuilding, IBuildingCreation, IBuildingDetails, ILocation } from "../interfaces";
-import * as openGeocoder from "node-open-geocoder";
+import openGeocoder from "node-open-geocoder";
 import { SpinalContext, SpinalNode } from "spinal-model-graph";
 import { SpinalGraphService } from "spinal-env-viewer-graph-service";
 

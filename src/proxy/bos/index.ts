@@ -25,7 +25,7 @@
 import { BOS_BASE_URI_V2, BOS_BASE_URI_V1, BOS_BASE_URI_V1_2, HTTP_CODES, SECURITY_NAME, USER_TYPES, SECURITY_MESSAGES, PAM_BASE_URI } from "../../constant";
 import * as express from "express";
 import { AuthentificationService, BuildingService, TokenService } from "../../services";
-import * as proxy from "express-http-proxy";
+import proxy from "express-http-proxy";
 import { checkAndGetTokenInfo } from "../../security/authentication";
 import { _formatBuildingResponse, canAccess, formatUri, getBuildingsAuthorizedToProfile, proxyOptions, isTryingToDownloadSvf } from "./utils";
 import { Utils } from "../../utils/pam_v1_utils/utils";
@@ -33,7 +33,7 @@ import axios from "axios";
 import { AuthError } from "../../security/AuthError";
 import { APIException } from "../../utils/pam_v1_utils/api_exception";
 import * as bodyParser from "body-parser";
-import * as atob from "atob";
+import atob from "atob";
 
 interface IApiData {
 	url: string;
