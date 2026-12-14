@@ -32,6 +32,7 @@ const initializeDatabase_1 = require("./utils/initializeDatabase");
 const constant_1 = require("./constant");
 const services_1 = require("./services");
 const adminApps_1 = require("./adminApps");
+const buildingApps_1 = require("./buildingApps");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const organType = "PAM_API"; // The type of the organ, can be changed if needed
 const protocol = process.env.HUB_PROTOCOL;
@@ -55,6 +56,8 @@ const hubSession = spinal_core_connectorjs_type_1.spinalCore.connect(connectionU
     console.log("Default Digital Twin initialized successfully.");
     await (0, adminApps_1.createDefaultAdminApps)(); // create administration apps
     console.log("Default admin apps initialized successfully.");
+    const buildingApps = await (0, buildingApps_1.createDefaultBuildingApps)(); // create building apps from the portal micro-apps
+    console.log(`Default building apps initialized successfully (${buildingApps.length} created).`);
     await (0, express_1.default)(express_server_port, express_server_protocol); // launch express server
     await spinal_lib_organ_monitoring_1.default.init(hubSession, process.env.ORGAN_NAME, organType, hubHost, hubPort); // initialize connector in monitoring plateform
 }).catch((err) => {
