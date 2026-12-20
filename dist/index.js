@@ -58,9 +58,12 @@ const hubSession = spinal_core_connectorjs_type_1.spinalCore.connect(connectionU
     console.log("Default Digital Twin initialized successfully.");
     await (0, adminApps_1.createDefaultAdminApps)(); // create administration apps
     console.log("Default admin apps initialized successfully.");
+    // const buildingApps = await createDefaultBuildingApps(); // create building apps from the portal micro-apps
+    // console.log(`Default building apps initialized successfully (${buildingApps.length} created).`);
     await (0, express_1.default)(express_server_port, express_server_protocol); // launch express server
     await spinal_lib_organ_monitoring_1.default.init(hubSession, process.env.ORGAN_NAME, organType, hubHost, hubPort); // initialize connector in monitoring plateform
-}).catch((err) => {
+})
+    .catch((err) => {
     console.error(err);
     process.exit(1);
 });
