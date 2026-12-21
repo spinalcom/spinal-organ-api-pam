@@ -31,6 +31,7 @@ import { profileHasAccessToBuilding } from "../bos/utils";
 import { Server, Socket } from "socket.io";
 import { CONNECTION_EVENT, DISCONNECTION_EVENT } from "spinal-service-pubsub-logs";
 import { v4 as uuidv4 } from "uuid";
+import { getBrowserAuthToken, isAllowedBrowserOrigin } from "../../security/session";
 
 const SocketClient = require("socket.io-client");
 
@@ -51,8 +52,10 @@ export default class WebSocketServer {
 
   constructor(server: HttpServer) {
     this._io = new Server(server, {
+      // the session cookie is sent only to the allowed portals (CORS_ALLOWED_ORIGINS)
       cors: {
-        origin: "*"
+        origin: (origin, callback) => callback(null, !origin || isAllowedBrowserOrigin(origin)),
+        credentials: true,
       },
     });
     logInstance.setIo(this._io);
@@ -98,8 +101,9 @@ export default class WebSocketServer {
   }
 
   private async _getToken(socket: Socket) {
-    const { header, auth, query } = <any>socket.handshake;
-    const token = auth?.token || header?.token || query?.token;
+    const { header, headers, auth, query } = <any>socket.handshake;
+    // a browser gets the httpOnly session cookie in the handshake headers (Auth secure-cookie)
+    const token = auth?.token || header?.token || query?.token || getBrowserAuthToken({ headers: headers || {} });
     if (!token) throw new Error(SECURITY_MESSAGES.INVALID_TOKEN);
 
     const tokenInfo: any = await TokenService.getInstance().tokenIsValid(token);

@@ -35,6 +35,7 @@ const initializeDatabase_1 = require("./utils/initializeDatabase");
 const constant_1 = require("./constant");
 const services_1 = require("./services");
 const adminApps_1 = require("./adminApps");
+const pamKeys_1 = require("./security/pamKeys");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const organType = "PAM_API"; // The type of the organ, can be changed if needed
 const protocol = process.env.HUB_PROTOCOL;
@@ -48,7 +49,9 @@ const express_server_port = process.env.SERVER_PORT || "2022";
 const express_server_protocol = process.env.SERVER_PROTOCOL || "http";
 const connectionUrl = `${protocol}://${userId}:${userPwd}@${hubHost}:${hubPort}/`;
 const hubSession = spinal_core_connectorjs_type_1.spinalCore.connect(connectionUrl); // Connect to the hub
-(0, initializeDatabase_1.initializeDatabase)(hubSession, config_directory_path, configFileName)
+// the root key of this API (.env), generated on first start
+(0, pamKeys_1.provisionPamTokenSecret)(path.resolve(__dirname, "../.env"))
+    .then(() => (0, initializeDatabase_1.initializeDatabase)(hubSession, config_directory_path, configFileName))
     .then(async (graph) => {
     await servervicesInitializer_1.default.getInstance().initAllService(graph); // Initialize services
     console.log("All services initialized successfully.");

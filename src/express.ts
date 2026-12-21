@@ -32,6 +32,7 @@ import { RegisterRoutes } from './routes';
 import { WebSocketServer } from './proxy/websocket';
 import { useLoginProxy } from './proxy/login';
 import configureBosProxy from './proxy/bos';
+import { AUTH_CALLBACK_PATHS, allowedBrowserOrigins, removeDuplicateSessionCookie, sessionCsrfProtection } from "./security/session";
 import { errorHandler, initSwagger, useApiMiddleWare, useProxyToHub, useViewMiddleWare } from './utils/expressMiddlewares';
 
 
@@ -43,7 +44,23 @@ export default async function launchExpressServer(serverPort: string, serverProt
     stream: process.stdout, // UTF-8 already
 	})); // Log HTTP requests to the console
 
-	app.use(cors({ origin: '*' })); // Enable CORS for all origins
+	// The session cookie (Auth secure-cookie) is only shared with the allowed portals
+	// (CORS_ALLOWED_ORIGINS). Another origin gets no CORS headers, so the browser blocks the
+	// response itself; an error here would turn every request with an Origin header into a 500.
+	const allowedOrigins = allowedBrowserOrigins();
+	const corsMiddleware = cors({
+		credentials: true,
+		origin(origin, callback) {
+			callback(null, !origin || allowedOrigins.includes(origin.replace(/\/$/, "")));
+		},
+	});
+	app.use((req, res, next) => {
+		// Auth posts its callback form from its own site
+		if (req.method === "POST" && AUTH_CALLBACK_PATHS.includes(req.path)) return next();
+		return corsMiddleware(req, res, next);
+	});
+	app.use(removeDuplicateSessionCookie);
+	app.use(sessionCsrfProtection);
 
 	configureBosProxy(app); // use proxy to redirect all /building/* routes to the specific BOS API server
 	configureBosProxy(app, true);

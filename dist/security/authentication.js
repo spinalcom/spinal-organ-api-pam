@@ -51,12 +51,15 @@ async function checkIfItIsAdmin(request) {
         return false;
     }
 }
-async function checkIfItIsAuthPlateform(request) {
-    const token = (0, utils_1.getToken)(request);
-    if (!token)
+/**
+ * The request comes from Auth: signed "AuthPlatform <token>" by Auth (secure-cookie), checked by Auth
+ * itself (POST /platforms/verifyBosRequest) for the given operation.
+ */
+async function checkIfItIsAuthPlateform(request, operation) {
+    const token = /^AuthPlatform ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(request.headers.authorization || "")?.[1];
+    if (!token || token.length > 2048)
         return false;
-    const authAdmin = await services_1.AuthentificationService.getInstance().getAuthCredentials();
-    return token === authAdmin.TokenAdminToPam;
+    return services_1.AuthentificationService.getInstance().verifyAuthPlatformRequest(token, operation);
 }
 async function getProfileId(request) {
     const tokenInfo = await checkAndGetTokenInfo(request);

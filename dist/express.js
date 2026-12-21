@@ -69,6 +69,7 @@ const routes_1 = require("./routes");
 const websocket_1 = require("./proxy/websocket");
 const login_1 = require("./proxy/login");
 const bos_1 = __importDefault(require("./proxy/bos"));
+const session_1 = require("./security/session");
 const expressMiddlewares_1 = require("./utils/expressMiddlewares");
 async function launchExpressServer(serverPort, serverProtocol = "http") {
     var app = (0, express_1.default)();
@@ -76,7 +77,24 @@ async function launchExpressServer(serverPort, serverProtocol = "http") {
     app.use((0, morgan_1.default)(':method :url :status :response-time ms', {
         stream: process.stdout, // UTF-8 already
     })); // Log HTTP requests to the console
-    app.use((0, cors_1.default)({ origin: '*' })); // Enable CORS for all origins
+    // The session cookie (Auth secure-cookie) is only shared with the allowed portals
+    // (CORS_ALLOWED_ORIGINS). Another origin gets no CORS headers, so the browser blocks the
+    // response itself; an error here would turn every request with an Origin header into a 500.
+    const allowedOrigins = (0, session_1.allowedBrowserOrigins)();
+    const corsMiddleware = (0, cors_1.default)({
+        credentials: true,
+        origin(origin, callback) {
+            callback(null, !origin || allowedOrigins.includes(origin.replace(/\/$/, "")));
+        },
+    });
+    app.use((req, res, next) => {
+        // Auth posts its callback form from its own site
+        if (req.method === "POST" && session_1.AUTH_CALLBACK_PATHS.includes(req.path))
+            return next();
+        return corsMiddleware(req, res, next);
+    });
+    app.use(session_1.removeDuplicateSessionCookie);
+    app.use(session_1.sessionCsrfProtection);
     (0, bos_1.default)(app); // use proxy to redirect all /building/* routes to the specific BOS API server
     (0, bos_1.default)(app, true);
     (0, expressMiddlewares_1.useApiMiddleWare)(app); // Middleware to parse JSON and URL-encoded data

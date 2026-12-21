@@ -3,6 +3,7 @@ import { SpinalGraph } from "spinal-env-viewer-graph-service";
 export declare class AuthentificationService {
     private static instance;
     authPlatformIsConnected: boolean;
+    private platformTokenRenewal?;
     graph: SpinalGraph;
     private constructor();
     static getInstance(): AuthentificationService;
@@ -30,15 +31,39 @@ export declare class AuthentificationService {
  * @memberof AuthentificationService
  */
     getPamCredentials(): Promise<IPamCredential>;
+    private _publicPamCredential;
+    private _encryptClientSecret;
+    private _readPlatformClientSecret;
+    /**
+     * Saves (or replaces) the platform client secret of the registered Auth platform, after checking
+     * it against Auth: for a PAM registered before this version, or after a secret rotation in Auth.
+     */
+    savePlatformClientSecret(clientSecret: string): Promise<IPamCredential>;
+    /**
+     * Runs a request to Auth with the platform token, renewed first when it is expired, and once
+     * more when Auth rejects it as invalid.
+     */
+    withPlatformToken<T>(request: (credential: IPamCredential & {
+        urlAdmin: string;
+    }) => Promise<T>, { invalidTokenIsPlatformToken }?: {
+        invalidTokenIsPlatformToken?: boolean;
+    }): Promise<T>;
+    /**
+     * Checks with Auth that a request signed "AuthPlatform <token>" comes from Auth (Auth secure-cookie
+     * signs its calls to the platform: data synchronisation and login configuration).
+     */
+    verifyAuthPlatformRequest(token: string, operation: "sync" | "login-config"): Promise<boolean>;
     /**
      * Updates the PAM token in the authentication platform.
      * @returns A promise that resolves to the updated token data.
      * @memberof AuthentificationService
      */
-    updatePamTokenInAuthPlatform(): Promise<{
+    updatePamTokenInAuthPlatform(rejectedToken?: string): Promise<{
         token: string;
         code: number;
     }>;
+    private _renewPamToken;
+    private _requestPlatformToken;
     /**
      * Saves or edits PAM credentials in the graph.
      *
@@ -95,7 +120,7 @@ export declare class AuthentificationService {
      * @return {*}
      * @memberof AuthentificationService
      */
-    sendPamInfoToAuth(update?: boolean): any;
+    sendPamInfoToAuth(update?: boolean, retried?: boolean): any;
     /**
      * Retrieves or creates admin credentials.
      * @private

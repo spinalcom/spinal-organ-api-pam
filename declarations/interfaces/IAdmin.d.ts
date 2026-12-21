@@ -21,6 +21,8 @@ export interface IPamCredential {
     idPlateform?: string;
     urlAdmin?: string;
     clientId?: string;
+    /** a platform client secret is stored (encrypted) to renew the platform token */
+    hasClientSecret?: boolean;
 }
 export interface IAdminCredential {
     TokenAdminToPam: string;

@@ -1,118 +1,94 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
+/*
+ * Copyright 2026 SpinalCom - www.spinalcom.com
+ *
+ * This file is part of SpinalCore.
+ *
+ * Please read all of the following terms and conditions
+ * of the Free Software license Agreement ("Agreement")
+ * carefully.
+ *
+ * This Agreement is a legally binding contract between
+ * the Licensee (as defined below) and SpinalCom that
+ * sets forth the terms and conditions that govern your
+ * use of the Program. By installing and/or using the
+ * Program, you agree to abide by all the terms and
+ * conditions stated or referenced herein.
+ *
+ * If you do not agree to abide by these terms and
+ * conditions, do not demonstrate your acceptance and do
+ * not install or use the Program.
+ * You should have received a copy of the license along
+ * with this file. If not, see
+ * <http://resources.spinalcom.com/licenses.pdf>.
+ */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.useLoginProxy = useLoginProxy;
 const services_1 = require("../../services");
 const constant_1 = require("../../constant");
-const globalCache = __importStar(require("global-cache"));
-const uuid_1 = require("uuid");
+const session_1 = require("../../security/session");
+const callbackPayload_1 = require("../../security/callbackPayload");
+/**
+ * Login with Auth secure-cookie: Auth puts the session token in an httpOnly cookie and sends the
+ * browser back to the portal (clientUrl), after asking this API the cookie name and whether the
+ * portal is allowed (GET /api/v1/get_bos_cookie_name).
+ */
 async function useLoginProxy(app) {
-    app.get('/login', async (req, res, next) => {
+    // GET /login?clientUrl=<portal origin>: the Auth login page of this platform
+    app.get('/login', async (req, res) => {
         try {
+            const clientUrl = typeof req.query.clientUrl === "string" ? req.query.clientUrl.trim().replace(/\/$/, "") : "";
+            if (!clientUrl || !(0, session_1.isAllowedBrowserOrigin)(clientUrl)) {
+                return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "Invalid or unauthorized client URL (see CORS_ALLOWED_ORIGINS)" });
+            }
             const authPlatformInfo = await services_1.AuthentificationService.getInstance().getPamCredentials();
             if (authPlatformInfo) {
-                let server_url = authPlatformInfo.urlAdmin;
+                const server_url = authPlatformInfo.urlAdmin;
                 const client_id = authPlatformInfo.clientId;
                 if (!server_url || !client_id) {
-                    return res.send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "Invalid auth server details" });
+                    return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "Invalid auth server details" });
                 }
-                let endpoint = server_url.endsWith("/") ? `login/${client_id}` : `/login/${client_id}`;
-                return res.status(constant_1.HTTP_CODES.REDIRECT).redirect(server_url + endpoint);
+                const endpoint = `${server_url.replace(/\/$/, "")}/login/${encodeURIComponent(client_id)}?clientUrl=${encodeURIComponent(clientUrl)}`;
+                return res.redirect(constant_1.HTTP_CODES.REDIRECT, endpoint);
             }
-            /*
-            * If no auth server is found, redirect to the admin connect page
-            * Comment this part if you don't want to redirect to the admin page
-            */
-            let client_uri = process.env.VUE_CLIENT_URI;
-            let endpoint = client_uri.endsWith("/") ? "admin" : "/admin";
-            return res.status(constant_1.HTTP_CODES.REDIRECT).redirect(client_uri + endpoint);
-            /*
-            * Discomment this part if you comment the above part
-            * This will return a bad request if no auth server is found
-            */
-            // res.status(HTTP_CODES.BAD_REQUEST).send({ status: HTTP_CODES.BAD_REQUEST, message: "No Authentification server url found, use /admin endpoint to connect as admin" });
+            // no Auth platform registered: the portal's admin login page
+            const adminQuery = new URLSearchParams({
+                error: "NO_AUTH_CLIENT_REGISTERED",
+                message: "No authentication platform is registered on this server. Use /admin to connect as admin.",
+            });
+            return res.redirect(constant_1.HTTP_CODES.REDIRECT, `${clientUrl}/admin?${adminQuery.toString()}`);
         }
         catch (error) {
             console.error(error.message);
             res.status(constant_1.HTTP_CODES.INTERNAL_ERROR).send({ status: constant_1.HTTP_CODES.INTERNAL_ERROR, message: error.message });
         }
     });
-    app.post("/callback", async (req, res, next) => {
+    // login result posted by Auth, encrypted for this platform: opens the session cookie
+    app.post(session_1.AUTH_CALLBACK_PATHS, async (req, res) => {
         try {
-            const data = typeof req.body.data === 'string' ? JSON.parse(req.body.data) : req.body.data;
+            const authPlatformInfo = await services_1.AuthentificationService.getInstance().getPamCredentials();
+            const clientId = authPlatformInfo?.clientId;
+            if (!clientId)
+                return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "Invalid auth server details" });
+            const data = (0, callbackPayload_1.decryptCallbackPayload)(req.body.data, clientId);
             const formatData = await services_1.UserListService.getInstance().getUserDataFormatted(data, null, true);
-            const profileId = formatData.profile.userProfileBosConfigId || data.profile.profileId;
-            const token = formatData.token;
-            const user = Buffer.from(JSON.stringify(formatData.userInfo)).toString("base64");
-            const vue_client_uri = process.env.VUE_CLIENT_URI;
-            /**
-             * Sending cookies doesn't work when the client and server are on different origins.
-             * I implemented this temporary method.
-             */
-            const cookiesId = (0, uuid_1.v4)();
-            globalCache.set(cookiesId, { uri: vue_client_uri, profileId, token, user }, 30 * 1000); //store data for 30seconds
-            return res.redirect(`${vue_client_uri}/login?ref=${cookiesId}`);
-            /**
-             * found a way to send cookies with a redirect, but it doesn't work in all browsers
-             */
-            // const options: express.CookieOptions = {
-            //     httpOnly: true,
-            //     secure: false,
-            //     sameSite: 'none',
-            // }
-            // res.cookie("profileId", profileId, options);
-            // res.cookie("token", token, options);
-            // res.cookie("user", user, options);
-            // console.log(res.getHeaders());
-            // return res.redirect(`${vue_client_uri}?ref=${cookiesId}`);
+            const vue_client_uri = data.vueClientUrl;
+            if (typeof vue_client_uri !== "string" || !(0, session_1.isAllowedBrowserOrigin)(vue_client_uri)) {
+                return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "Invalid Vue client URL" });
+            }
+            (0, session_1.setSessionCookie)(req, res, formatData.token, formatData.expieredToken);
+            return res.redirect(`${vue_client_uri.replace(/\/$/, "")}/login`);
         }
         catch (error) {
             console.error(error.message);
-            res.status(constant_1.HTTP_CODES.INTERNAL_ERROR).send({ status: constant_1.HTTP_CODES.INTERNAL_ERROR, message: error.message });
+            const invalidPayload = error?.message === "INVALID_CALLBACK_PAYLOAD";
+            const status = invalidPayload ? constant_1.HTTP_CODES.BAD_REQUEST : constant_1.HTTP_CODES.INTERNAL_ERROR;
+            res.status(status).send({ status, message: invalidPayload ? "Invalid callback payload" : error.message });
         }
     });
-    app.get("/getTokenByRef/:ref", (req, res, next) => {
-        const cookiesId = req.params.ref;
-        if (!cookiesId)
-            return res.status(constant_1.HTTP_CODES.BAD_REQUEST).send({ status: constant_1.HTTP_CODES.BAD_REQUEST, message: "No id provided" });
-        const data = globalCache.get(cookiesId); // Retrieve the data from the cache using the cookiesId
-        if (!data)
-            return res.status(constant_1.HTTP_CODES.NOT_FOUND).send({ status: constant_1.HTTP_CODES.NOT_FOUND, message: "No found" });
-        // Clear the cache after retrieving the data
-        globalCache.delete(cookiesId);
-        return res.status(constant_1.HTTP_CODES.OK).send(data);
+    // token references (?ref=) belonged to the login without cookie session
+    app.get("/getTokenByRef/:ref", (req, res) => {
+        return res.status(constant_1.HTTP_CODES.GONE).send({ status: constant_1.HTTP_CODES.GONE, message: "Token references are no longer supported" });
     });
 }
 //# sourceMappingURL=index.js.map

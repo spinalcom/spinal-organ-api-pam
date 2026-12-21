@@ -52,12 +52,14 @@ export async function checkIfItIsAdmin(request: express.Request): Promise<boolea
 
 }
 
-export async function checkIfItIsAuthPlateform(request: express.Request): Promise<boolean> {
-    const token = getToken(request);
-    if (!token) return false;
-
-    const authAdmin = await AuthentificationService.getInstance().getAuthCredentials();
-    return token === authAdmin.TokenAdminToPam;
+/**
+ * The request comes from Auth: signed "AuthPlatform <token>" by Auth (secure-cookie), checked by Auth
+ * itself (POST /platforms/verifyBosRequest) for the given operation.
+ */
+export async function checkIfItIsAuthPlateform(request: express.Request, operation: "sync" | "login-config"): Promise<boolean> {
+    const token = /^AuthPlatform ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(<string>request.headers.authorization || "")?.[1];
+    if (!token || token.length > 2048) return false;
+    return AuthentificationService.getInstance().verifyAuthPlatformRequest(token, operation);
 }
 
 

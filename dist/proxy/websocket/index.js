@@ -30,6 +30,7 @@ const utils_1 = require("../bos/utils");
 const socket_io_1 = require("socket.io");
 const spinal_service_pubsub_logs_1 = require("spinal-service-pubsub-logs");
 const uuid_1 = require("uuid");
+const session_1 = require("../../security/session");
 const SocketClient = require("socket.io-client");
 const logInstance = services_1.WebsocketLogsService.getInstance();
 class WebSocketServer {
@@ -44,8 +45,10 @@ class WebSocketServer {
         this._buildingMap = new Map();
         this._sessionToUserInfo = new Map();
         this._io = new socket_io_1.Server(server, {
+            // the session cookie is sent only to the allowed portals (CORS_ALLOWED_ORIGINS)
             cors: {
-                origin: "*"
+                origin: (origin, callback) => callback(null, !origin || (0, session_1.isAllowedBrowserOrigin)(origin)),
+                credentials: true,
             },
         });
         logInstance.setIo(this._io);
@@ -84,8 +87,9 @@ class WebSocketServer {
         });
     }
     async _getToken(socket) {
-        const { header, auth, query } = socket.handshake;
-        const token = auth?.token || header?.token || query?.token;
+        const { header, headers, auth, query } = socket.handshake;
+        // a browser gets the httpOnly session cookie in the handshake headers (Auth secure-cookie)
+        const token = auth?.token || header?.token || query?.token || (0, session_1.getBrowserAuthToken)({ headers: headers || {} });
         if (!token)
             throw new Error(constant_1.SECURITY_MESSAGES.INVALID_TOKEN);
         const tokenInfo = await services_1.TokenService.getInstance().tokenIsValid(token);

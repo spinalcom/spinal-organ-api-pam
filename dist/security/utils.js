@@ -25,17 +25,26 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getToken = getToken;
 exports.profileHasAccessToApi = profileHasAccessToApi;
+const session_1 = require("./session");
 const appProfile_service_1 = require("../services/appProfile.service");
 const services_1 = require("../services");
 const constant_1 = require("../constant");
+/**
+ * The token of the request: Authorization header (Bearer), then the token in the body, query or
+ * x-access-token header, then the httpOnly session cookie of the browser (Auth secure-cookie).
+ * "AuthPlatform <token>" (requests signed by Auth) is not a user token.
+ */
 function getToken(request) {
-    const header = request.headers.authorization || request.headers.Authorization;
-    if (header) {
+    const header = (request.headers.authorization || request.headers.Authorization);
+    if (header && !/^AuthPlatform\s/i.test(header)) {
         const [, token] = header.split(" ");
         if (token)
             return token;
     }
-    return request.body?.token || request.query?.token || request.headers["x-access-token"];
+    const token = request.body?.token || request.query?.token || request.headers["x-access-token"];
+    if (token)
+        return token;
+    return (0, session_1.getBrowserAuthToken)(request);
 }
 async function profileHasAccessToApi(profile, apiUrl, method) {
     let parentType = constant_1.PORTOFOLIO_API_GROUP_TYPE;

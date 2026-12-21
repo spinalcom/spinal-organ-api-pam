@@ -117,7 +117,10 @@ export declare enum HTTP_CODES {
     UNAUTHORIZED = 401,
     FORBIDDEN = 403,
     NOT_FOUND = 404,
+    GONE = 410,
+    TOO_MANY_REQUESTS = 429,
     INTERNAL_ERROR = 500,
+    BAD_GATEWAY = 502,
     REDIRECT = 302
 }
 export declare enum SECURITY_MESSAGES {

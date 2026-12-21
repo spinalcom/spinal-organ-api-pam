@@ -35,7 +35,8 @@ const authPlatformUtils_1 = require("../utils/authPlatformUtils");
 const spinalCodeUnique_service_1 = require("./spinalCodeUnique.service");
 const AuthError_1 = require("../security/AuthError");
 const appConnectedList_service_1 = require("./appConnectedList.service");
-const tokenKey = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
+const platformClientSecret_1 = require("../security/platformClientSecret");
+const pamKeys_1 = require("../security/pamKeys");
 const jwt = require('jsonwebtoken');
 class AuthentificationService {
     constructor() {
@@ -106,10 +107,14 @@ class AuthentificationService {
         if (!clientSecret)
             throw new Error("AUTH_CLIENT_SECRET is not valid!");
         authApiUrl = authApiUrl.endsWith("/") ? authApiUrl.replace(/\/$/, () => "") : authApiUrl; // Ensure the URL ends with a slash
-        return axios_1.default.post(authApiUrl + "/register", { clientId, clientSecret })
+        const encryptedClientSecret = this._encryptClientSecret(clientSecret, authApiUrl, clientId);
+        return axios_1.default.post(authApiUrl + "/register", { clientId, clientSecret }, { timeout: 10_000, maxRedirects: 0 })
             .then(async (result) => {
+            if (result.data?.error)
+                throw new Error(result.data.error);
             this.authPlatformIsConnected = true;
-            const responseData = Object.assign({}, result.data, { url: authApiUrl, clientId });
+            // the client secret is kept (encrypted) to renew the platform token (Auth secure-cookie)
+            const responseData = Object.assign({}, result.data, { url: authApiUrl, clientId, encryptedClientSecret });
             // save PAM credential in the graph, it will be used to send data to auth platform
             const pamInfo = await this._saveOrEditPamCredentials(responseData);
             return pamInfo;
@@ -128,26 +133,138 @@ class AuthentificationService {
         let context = await this.graph.getContext(constant_1.PAM_CREDENTIAL_CONTEXT_NAME);
         if (!context)
             return;
-        return context.info.get();
+        return this._publicPamCredential(context.info.get());
+    }
+    _publicPamCredential({ encryptedClientSecret, clientSecret, ...credential }) {
+        return { ...credential, hasClientSecret: !!encryptedClientSecret };
+    }
+    _encryptClientSecret(secret, url, clientId) {
+        if (!clientId || !secret || Buffer.byteLength(secret) > 512)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_REQUEST, "Invalid platform client credentials");
+        return (0, platformClientSecret_1.encryptPlatformClientSecret)(secret, url.replace(/\/+$/, ""), clientId);
+    }
+    async _readPlatformClientSecret(url, clientId) {
+        const context = await this.graph.getContext(constant_1.PAM_CREDENTIAL_CONTEXT_NAME);
+        const encrypted = context?.info.encryptedClientSecret?.get();
+        if (!encrypted)
+            return undefined;
+        return (0, platformClientSecret_1.decryptPlatformClientSecret)(encrypted, url.replace(/\/+$/, ""), clientId);
+    }
+    /**
+     * Saves (or replaces) the platform client secret of the registered Auth platform, after checking
+     * it against Auth: for a PAM registered before this version, or after a secret rotation in Auth.
+     */
+    async savePlatformClientSecret(clientSecret) {
+        const context = await this.graph.getContext(constant_1.PAM_CREDENTIAL_CONTEXT_NAME);
+        const existing = context?.info.get();
+        if (!existing?.urlAdmin || !existing.clientId)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.NOT_FOUND, "No authentication platform registered");
+        const encryptedClientSecret = this._encryptClientSecret(clientSecret, existing.urlAdmin, existing.clientId);
+        const token = await this._requestPlatformToken(existing.urlAdmin, { clientId: existing.clientId, clientSecret });
+        await this._saveOrEditPamCredentials({ encryptedClientSecret, token });
+        return this.getPamCredentials();
+    }
+    /**
+     * Runs a request to Auth with the platform token, renewed first when it is expired, and once
+     * more when Auth rejects it as invalid.
+     */
+    async withPlatformToken(request, { invalidTokenIsPlatformToken = false } = {}) {
+        const credential = await this.getPamCredentials();
+        if (!credential?.urlAdmin)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.UNAUTHORIZED, "No authentication platform credential registered");
+        const urlAdmin = credential.urlAdmin.replace(/\/$/, "");
+        const currentToken = credential.tokenPamToAdmin;
+        // the expiry is only a renewal hint: Auth checks the token itself
+        const decoded = currentToken && jwt.decode(currentToken);
+        const expiresAt = decoded?.exp;
+        if (!currentToken || (typeof expiresAt === "number" && expiresAt <= Math.floor(Date.now() / 1000) + 5)) {
+            const { token } = await this.updatePamTokenInAuthPlatform(currentToken);
+            return request({ ...credential, urlAdmin, tokenPamToAdmin: token });
+        }
+        try {
+            return await request({ ...credential, urlAdmin });
+        }
+        catch (error) {
+            if (!axios_1.default.isAxiosError(error) || error.response?.status !== constant_1.HTTP_CODES.UNAUTHORIZED)
+                throw error;
+            const { error: message, errorCode } = (error.response.data ?? {});
+            const platformAuthFailure = errorCode === "AUTH_ERROR" && ["INVALID_TOKEN", "jwt expired", "invalid signature", "invalid token", "jwt malformed", "Invalid token: access token has expired"].includes(message);
+            if (!platformAuthFailure && !(invalidTokenIsPlatformToken && message === "INVALID_TOKEN"))
+                throw error;
+            const { token } = await this.updatePamTokenInAuthPlatform(currentToken);
+            return request({ ...credential, urlAdmin, tokenPamToAdmin: token });
+        }
+    }
+    /**
+     * Checks with Auth that a request signed "AuthPlatform <token>" comes from Auth (Auth secure-cookie
+     * signs its calls to the platform: data synchronisation and login configuration).
+     */
+    async verifyAuthPlatformRequest(token, operation) {
+        try {
+            const { data } = await this.withPlatformToken((credential) => axios_1.default.post(`${credential.urlAdmin}/platforms/verifyBosRequest`, { token, operation }, { headers: { Authorization: `Bearer ${credential.tokenPamToAdmin}` }, timeout: 5_000, maxRedirects: 0 }));
+            if (data?.valid !== true)
+                throw new Error("Missing token verification result");
+            return true;
+        }
+        catch (error) {
+            if (axios_1.default.isAxiosError(error) && error.response?.status === constant_1.HTTP_CODES.FORBIDDEN)
+                return false;
+            console.warn("Could not verify Auth platform request:", axios_1.default.isAxiosError(error) ? error.response?.status || error.code : error?.message);
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_GATEWAY, "Could not verify Auth platform request");
+        }
     }
     /**
      * Updates the PAM token in the authentication platform.
      * @returns A promise that resolves to the updated token data.
      * @memberof AuthentificationService
      */
-    async updatePamTokenInAuthPlatform() {
-        let pamCredentials = await this.getPamCredentials();
-        if (!pamCredentials)
-            throw new Error("No admin registered, register an admin and retry !");
+    async updatePamTokenInAuthPlatform(rejectedToken) {
+        if (this.platformTokenRenewal)
+            return this.platformTokenRenewal;
+        this.platformTokenRenewal = this._renewPamToken(rejectedToken);
+        try {
+            return await this.platformTokenRenewal;
+        }
+        finally {
+            this.platformTokenRenewal = undefined;
+        }
+    }
+    async _renewPamToken(rejectedToken) {
+        const pamCredentials = await this.getPamCredentials();
+        if (!pamCredentials?.urlAdmin || !pamCredentials.clientId)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.UNAUTHORIZED, "No auth platform registered, register one and retry !");
         const { urlAdmin, clientId, tokenPamToAdmin } = pamCredentials;
-        return axios_1.default.post(`${urlAdmin}/platforms/updatePlatformToken`, { clientId, token: tokenPamToAdmin }, {
-            headers: { 'Content-Type': 'application/json' },
-        }).then(async (result) => {
-            if (result.data.error)
-                throw new Error(result.data.error);
-            await this._saveOrEditPamCredentials({ token: result.data.token });
-            return result.data;
+        // another request already renewed it
+        if (rejectedToken && tokenPamToAdmin && tokenPamToAdmin !== rejectedToken)
+            return { token: tokenPamToAdmin, code: constant_1.HTTP_CODES.OK };
+        const clientSecret = await this._readPlatformClientSecret(urlAdmin, clientId);
+        if (!clientSecret && !tokenPamToAdmin)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.UNAUTHORIZED, "Save the platform client secret in PAM to recover the platform token");
+        const body = clientSecret ? { clientId, clientSecret } : { clientId, token: tokenPamToAdmin };
+        const token = await this._requestPlatformToken(urlAdmin, body);
+        await this._saveOrEditPamCredentials({ token });
+        return { token, code: constant_1.HTTP_CODES.OK };
+    }
+    async _requestPlatformToken(url, body) {
+        const usesSecret = "clientSecret" in body;
+        const endpoint = `${url.replace(/\/+$/, "")}/platforms/${usesSecret ? "renewPlatformToken" : "updatePlatformToken"}`;
+        const { data } = await axios_1.default.post(endpoint, body, {
+            headers: { "Content-Type": "application/json" },
+            timeout: 10_000,
+            maxRedirects: 0,
+        }).catch((error) => {
+            if (!axios_1.default.isAxiosError(error))
+                throw error;
+            const rejected = error.response?.status === constant_1.HTTP_CODES.UNAUTHORIZED;
+            throw new AuthError_1.OtherError(rejected ? constant_1.HTTP_CODES.UNAUTHORIZED : constant_1.HTTP_CODES.BAD_GATEWAY, rejected && usesSecret ? "Auth rejected the platform client credentials" :
+                rejected ? "Auth refused the token renewal: save the platform client secret in PAM" :
+                    "Auth platform token renewal request failed");
         });
+        if (data?.error)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_GATEWAY, data.error);
+        if (typeof data?.token !== "string" || !data.token)
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_GATEWAY, "Auth did not return a replacement platform token");
+        return data.token;
     }
     /**
      * Saves or edits PAM credentials in the graph.
@@ -166,7 +283,8 @@ class AuthentificationService {
             name: "pamName",
             id: "idPlateform",
             url: "urlAdmin",
-            clientId: "clientId"
+            clientId: "clientId",
+            encryptedClientSecret: "encryptedClientSecret"
         };
         for (const key in bosCredential) {
             if (bosCredential.hasOwnProperty(key)) {
@@ -223,7 +341,7 @@ class AuthentificationService {
     async createAuthPlatformCredentials() {
         await this.deleteAuthCredentialsFromGraph(); // Ensure no previous credentials exist
         const clientId = (0, uuid_1.v4)();
-        const token = jwt.sign({ clientId, type: 'ADMIN SERVER' }, tokenKey); // Generate a new token for the admin server
+        const token = jwt.sign({ clientId, type: 'ADMIN SERVER' }, (0, pamKeys_1.derivePamKey)("jwt-signing")); // key of this install (PAM_TOKEN_SECRET), no longer a key published in the source // Generate a new token for the admin server
         return this.saveOrEditAuthCredentials({ idPlatformOfAdmin: clientId, TokenAdminToPam: token });
     }
     /**
@@ -262,22 +380,25 @@ class AuthentificationService {
      * @return {*}
      * @memberof AuthentificationService
      */
-    async sendPamInfoToAuth(update = false) {
+    async sendPamInfoToAuth(update = false, retried = false) {
         const pamCredential = await this.getPamCredentials();
         if (!pamCredential)
             throw new Error("No auth platform registered, register one and retry !");
         const authCredential = await this._getOrCreateAdminCredential(true); // create admin credential if not exist;
         if (!authCredential)
             throw new Error("No admin registered, register an admin and retry !");
-        const data = await (0, authPlatformUtils_1.getRequestBody)(update, pamCredential, authCredential);
-        if (pamCredential.urlAdmin.endsWith("/"))
-            pamCredential.urlAdmin = pamCredential.urlAdmin.replace(/\/$/, () => "");
-        return axios_1.default.put(`${pamCredential.urlAdmin}/register`, data, {
-            headers: { 'Content-Type': 'application/json' },
+        // the platform token travels in the body: renewed first when it has expired
+        return this.withPlatformToken(async (credential) => {
+            const data = await (0, authPlatformUtils_1.getRequestBody)(update, credential, authCredential);
+            return axios_1.default.put(`${credential.urlAdmin}/register`, data, {
+                headers: { 'Content-Type': 'application/json' },
+                timeout: 15_000,
+                maxRedirects: 0,
+            });
         }).catch(async (err) => {
-            if (err.response.status === constant_1.HTTP_CODES.UNAUTHORIZED) { // if the token is expired
-                await this.updatePamTokenInAuthPlatform(); // update the token of the platform in authAdmin
-                return this.sendPamInfoToAuth(update); // try again to send data
+            if (err?.response?.status === constant_1.HTTP_CODES.UNAUTHORIZED && !retried) { // the token was refused: renew it once
+                await this.updatePamTokenInAuthPlatform(pamCredential.tokenPamToAdmin);
+                return this.sendPamInfoToAuth(update, true);
             }
             throw err;
         });

@@ -26,13 +26,42 @@ import axios from "axios";
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
 import { USER_LIST_CONTEXT_TYPE, USER_LIST_CONTEXT_NAME, ADMIN_USERNAME, PTR_LST_TYPE, CONTEXT_TO_ADMIN_USER_RELATION, HTTP_CODES, CONTEXT_TO_USER_RELATION_NAME, USER_TO_FAVORITE_APP_RELATION } from "../constant";
 import { IUserCredential, IUserToken } from "../interfaces";
-import fileLog from "log-to-file";
+import * as fs from "fs";
 import * as path from "path";
 import { TokenService } from "./token.service";
 import { authorizationInstance } from "./authorization.service";
 import { _convertListToObj, comparePassword, createNewUserNode, filterReferenceNodes, generatePassword, getAuthorizedAppsAsObj, getPamCredentials, getProfileInfo, getUserInfo, getUserInfoByToken } from "../utils/userListUtils";
 import { getOriginalNodeFromReference } from "../utils/authorizationUtils";
 
+
+/** failed admin logins by user name: ADMIN_LOGIN_MAX_ATTEMPTS failures lock it for ADMIN_LOGIN_LOCKOUT_MS */
+const adminLoginFailures = new Map<string, { count: number; lockedUntil: number }>();
+
+function positiveEnvNumber(name: string, fallback: number): number {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** remaining lock time in ms, 0 when the user can log in */
+function adminLoginLockedFor(userName: string): number {
+    const entry = adminLoginFailures.get(userName);
+    if (!entry || !entry.lockedUntil) return 0;
+    const remaining = entry.lockedUntil - Date.now();
+    if (remaining > 0) return remaining;
+    adminLoginFailures.delete(userName);
+    return 0;
+}
+
+function recordAdminLoginFailure(userName: string): void {
+    const maxAttempts = positiveEnvNumber("ADMIN_LOGIN_MAX_ATTEMPTS", 5);
+    const entry = adminLoginFailures.get(userName) || { count: 0, lockedUntil: 0 };
+    entry.count++;
+    if (entry.count >= maxAttempts) {
+        entry.count = 0;
+        entry.lockedUntil = Date.now() + positiveEnvNumber("ADMIN_LOGIN_LOCKOUT_MS", 15 * 60 * 1000);
+    }
+    adminLoginFailures.set(userName, entry);
+}
 
 export class UserListService {
     private static instance: UserListService;
@@ -259,8 +288,10 @@ export class UserListService {
     public async createAdminUser(): Promise<SpinalNode> {
         const password = generatePassword(10);
         const userName = ADMIN_USERNAME;
-        // add admin credential to ".admin.log" file
-        fileLog(JSON.stringify({ userName, password }), path.resolve(__dirname, "../../.admin.log"));
+        // the generated password is written in ".admin.log", readable by the owner only
+        const logPath = path.resolve(__dirname, "../../.admin.log");
+        fs.appendFileSync(logPath, `${new Date().toISOString()} ${JSON.stringify({ userName, password })}\n`, { mode: 0o600 });
+        fs.chmodSync(logPath, 0o600);
 
         const userNode = await createNewUserNode(userName, password);
 
@@ -287,14 +318,21 @@ export class UserListService {
      * @returns A promise resolving to an object containing the HTTP code and either the token data or an error message.
      */
     private async authenticateAdminUser(userCredential: IUserCredential): Promise<{ code: number; data: any | string }> {
+        const lockKey = String(userCredential?.userName || "");
+        const retryAfter = adminLoginLockedFor(lockKey);
+        if (retryAfter) return { code: HTTP_CODES.TOO_MANY_REQUESTS, data: `too many failed attempts, retry in ${Math.ceil(retryAfter / 1000)} s` };
+
         const userNode = await this.getAdminUser(userCredential.userName);
-        if (!userNode) return { code: HTTP_CODES.NOT_FOUND, data: "bad username and/or password" };
+        const element = userNode && await userNode.getElement(true);
+        const realPassword = element?.password?.get();
 
-        const element = await userNode.getElement(true);
-        const realPassword = element.password?.get();
-
-        const passwordIsCorrect = await comparePassword(userCredential.password, realPassword);
-        if (!passwordIsCorrect) return { code: HTTP_CODES.UNAUTHORIZED, data: "bad username and/or password" };
+        // same answer for an unknown user and a wrong password: the user names are not revealed
+        const passwordIsCorrect = !!realPassword && await comparePassword(userCredential.password, realPassword);
+        if (!passwordIsCorrect) {
+            recordAdminLoginFailure(lockKey);
+            return { code: HTTP_CODES.UNAUTHORIZED, data: "bad username and/or password" };
+        }
+        adminLoginFailures.delete(lockKey);
 
         const tokenPlayLoad = await TokenService.getInstance().generateTokenForAdmin(userNode);
         return { code: HTTP_CODES.OK, data: tokenPlayLoad };

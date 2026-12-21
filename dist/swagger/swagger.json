@@ -267,6 +267,22 @@
                 "type": "object",
                 "additionalProperties": false
             },
+            "IUserCredential": {
+                "properties": {
+                    "userName": {
+                        "type": "string"
+                    },
+                    "password": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "userName",
+                    "password"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
             "IApplicationToken": {
                 "properties": {
                     "name": {
@@ -340,22 +356,6 @@
                 "type": "object",
                 "additionalProperties": false
             },
-            "IUserCredential": {
-                "properties": {
-                    "userName": {
-                        "type": "string"
-                    },
-                    "password": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "userName",
-                    "password"
-                ],
-                "type": "object",
-                "additionalProperties": false
-            },
             "IAppCredential": {
                 "properties": {
                     "clientId": {
@@ -421,6 +421,10 @@
                     },
                     "clientId": {
                         "type": "string"
+                    },
+                    "hasClientSecret": {
+                        "type": "boolean",
+                        "description": "a platform client secret is stored (encrypted) to renew the platform token"
                     }
                 },
                 "required": [
@@ -483,7 +487,10 @@
                     401,
                     403,
                     404,
+                    410,
+                    429,
                     500,
+                    502,
                     302
                 ],
                 "type": "number"
@@ -3562,6 +3569,100 @@
                 ]
             }
         },
+        "/api/v1/pam/session/login": {
+            "post": {
+                "operationId": "CreateSession",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    }
+                },
+                "description": "Opens a browser session with a user name and password (admin login of the portal): the token\ngoes into the httpOnly session cookie only.",
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IUserCredential"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/pam/session": {
+            "get": {
+                "operationId": "GetSession",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    }
+                },
+                "description": "The session of the browser (session cookie): its user data, without the token.",
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": []
+            }
+        },
+        "/api/v1/pam/session/logout": {
+            "post": {
+                "operationId": "CloseSession",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                },
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": []
+            }
+        },
         "/api/v1/pam/auth": {
             "post": {
                 "operationId": "Authenticate",
@@ -3601,7 +3702,11 @@
                 "tags": [
                     "Auth"
                 ],
-                "security": [],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
                 "parameters": [],
                 "requestBody": {
                     "required": true,
@@ -3935,10 +4040,124 @@
                 ],
                 "security": [
                     {
-                        "bearerAuth": []
+                        "all": []
                     }
                 ],
                 "parameters": []
+            }
+        },
+        "/api/v1/pam/get_bos_cookie_name": {
+            "get": {
+                "operationId": "GetAuthCookieName",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "clientUrl": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "clientUrl",
+                                                "name"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Called by Auth (signed AuthPlatform): the session cookie name, and whether the portal clientUrl is allowed.",
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": []
+            }
+        },
+        "/api/v1/pam/auth_platform_client_secret": {
+            "put": {
+                "operationId": "SavePlatformClientSecret",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/IPamCredential"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Saves the platform client secret (given by Auth with the clientId): this API renews its\nplatform token with it. For a PAM registered before this version, or after a rotation in Auth.",
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "clientSecret": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "clientSecret"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/pam/getTokenData": {
@@ -3954,16 +4173,7 @@
                                         {
                                             "properties": {
                                                 "message": {},
-                                                "data": {
-                                                    "anyOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/IApplicationToken"
-                                                        },
-                                                        {
-                                                            "$ref": "#/components/schemas/IUserToken"
-                                                        }
-                                                    ]
-                                                },
+                                                "data": {},
                                                 "code": {
                                                     "$ref": "#/components/schemas/HTTP_CODES"
                                                 }
@@ -4015,14 +4225,98 @@
                                         "type": "string"
                                     }
                                 },
-                                "required": [
-                                    "token"
-                                ],
                                 "type": "object"
                             }
                         }
                     }
                 }
+            }
+        },
+        "/api/v1/update_data": {
+            "put": {
+                "operationId": "SyncDataToAdmin",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                },
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": []
+            }
+        },
+        "/api/v1/get_bos_cookie_name": {
+            "get": {
+                "operationId": "GetAuthCookieName",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "clientUrl": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "clientUrl",
+                                                "name"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "tags": [
+                    "Auth"
+                ],
+                "security": [
+                    {
+                        "all": []
+                    }
+                ],
+                "parameters": []
             }
         },
         "/api/v1/pam/get_building/{id}": {

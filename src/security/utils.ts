@@ -23,6 +23,7 @@
  */
 
 import * as express from "express";
+import { getBrowserAuthToken } from "./session";
 import { SpinalNode } from 'spinal-env-viewer-graph-service';
 import { AppProfileService } from "../services/appProfile.service";
 import { APIService } from "../services";
@@ -30,14 +31,22 @@ import { BOS_BASE_URI_V1, BOS_BASE_URI_V1_2, BOS_BASE_URI_V2, BUILDING_API_GROUP
 
 
 
+/**
+ * The token of the request: Authorization header (Bearer), then the token in the body, query or
+ * x-access-token header, then the httpOnly session cookie of the browser (Auth secure-cookie).
+ * "AuthPlatform <token>" (requests signed by Auth) is not a user token.
+ */
 export function getToken(request: express.Request): string {
-    const header = request.headers.authorization || request.headers.Authorization;
-    if (header) {
-        const [, token] = (<string>header).split(" ");
+    const header = <string>(request.headers.authorization || request.headers.Authorization);
+    if (header && !/^AuthPlatform\s/i.test(header)) {
+        const [, token] = header.split(" ");
         if (token) return token;
     }
 
-    return request.body?.token || request.query?.token || request.headers["x-access-token"];
+    const token = request.body?.token || request.query?.token || request.headers["x-access-token"];
+    if (token) return token;
+
+    return getBrowserAuthToken(request);
 }
 
 

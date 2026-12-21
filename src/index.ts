@@ -33,6 +33,7 @@ import { CONFIG_DEFAULT_DIRECTORY_PATH, CONFIG_DEFAULT_NAME } from "./constant";
 import { DigitalTwinService } from "./services";
 import { createDefaultAdminApps } from "./adminApps";
 import { createDefaultBuildingApps } from "./buildingApps";
+import { provisionPamTokenSecret } from "./security/pamKeys";
 
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
@@ -51,7 +52,9 @@ const express_server_protocol: any = process.env.SERVER_PROTOCOL || "http";
 const connectionUrl = `${protocol}://${userId}:${userPwd}@${hubHost}:${hubPort}/`;
 const hubSession = spinalCore.connect(connectionUrl); // Connect to the hub
 
-initializeDatabase(hubSession, config_directory_path, configFileName)
+// the root key of this API (.env), generated on first start
+provisionPamTokenSecret(path.resolve(__dirname, "../.env"))
+	.then(() => initializeDatabase(hubSession, config_directory_path, configFileName))
 	.then(async (graph) => {
 		await ServicesInitializer.getInstance().initAllService(graph); // Initialize services
 		console.log("All services initialized successfully.");
