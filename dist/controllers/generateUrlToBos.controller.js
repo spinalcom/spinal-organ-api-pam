@@ -54,13 +54,14 @@ const constant_1 = require("../constant");
 const express = __importStar(require("express"));
 const authentication_1 = require("../security/authentication");
 const authorization_service_1 = __importDefault(require("../services/authorization.service"));
-const services_1 = require("../services");
+const buildingOpening_service_1 = require("../services/buildingOpening.service");
 const utils_1 = require("../security/utils");
 let GenerateUrlToBosController = class GenerateUrlToBosController extends tsoa_1.Controller {
     constructor() {
         super();
     }
     async generateUrlToBos(req, buildingId) {
+        this.setHeader("Cache-Control", "no-store");
         try {
             const profile = await (0, authentication_1.getProfileNode)(req);
             const buildingNode = await authorization_service_1.default.getInstance().profileHasAccessToNode(profile, buildingId);
@@ -69,9 +70,9 @@ let GenerateUrlToBosController = class GenerateUrlToBosController extends tsoa_1
                 return { message: "You don't have access to this building" };
             }
             const token = (0, utils_1.getToken)(req);
-            const url = await services_1.AuthentificationService.getInstance().createRedirectLinkToBosConfig(buildingNode.info.get(), token);
+            const opening = await buildingOpening_service_1.BuildingOpeningService.getInstance().open(buildingNode.info.get(), token);
             this.setStatus(constant_1.HTTP_CODES.OK);
-            return { url };
+            return opening;
         }
         catch (error) {
             this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);

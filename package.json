@@ -36,7 +36,6 @@
 		"morgan": "^1.12.1",
 		"multer": "^2.5.0",
 		"node-cron": "^4.6.0",
-		"node-open-geocoder": "^4.0.1",
 		"promise.any": "^2.0.6",
 		"q": "^1.5.1",
 		"socket.io": "^4.8.4",

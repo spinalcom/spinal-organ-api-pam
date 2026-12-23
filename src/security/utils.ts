@@ -26,8 +26,7 @@ import * as express from "express";
 import { getBrowserAuthToken } from "./session";
 import { SpinalNode } from 'spinal-env-viewer-graph-service';
 import { AppProfileService } from "../services/appProfile.service";
-import { APIService } from "../services";
-import { BOS_BASE_URI_V1, BOS_BASE_URI_V1_2, BOS_BASE_URI_V2, BUILDING_API_GROUP_TYPE, PORTOFOLIO_API_GROUP_TYPE } from "../constant";
+import { routeKey } from "../utils/apiRoute";
 
 
 
@@ -50,21 +49,26 @@ export function getToken(request: express.Request): string {
 }
 
 
-export async function profileHasAccessToApi(profile: SpinalNode, apiUrl: string, method: string): Promise<SpinalNode> {
-    let parentType = PORTOFOLIO_API_GROUP_TYPE;
+/**
+ * Whether an application may call a PAM route: it must be ticked in its profile, in the portfolio the
+ * request is about (named in the path, or holding the building named there), else in any of them.
+ * @param route path of the route as declared, with its parameters ("/api/v1/pam/get_building/:id")
+ * @param params values of these parameters
+ */
+export async function appHasAccessToRoute(profileId: string, method: string, route: string, params: string[]): Promise<boolean> {
+    const profile = profileId && await AppProfileService.getInstance().getProfileNode(profileId);
+    if (!profile) return false;
 
-    if (apiUrl.match(`(${BOS_BASE_URI_V1}|${BOS_BASE_URI_V1_2}|${BOS_BASE_URI_V2})`))
-        parentType = BUILDING_API_GROUP_TYPE;
+    const key = routeKey(method, route);
+    const isNamed = (node: SpinalNode) => params.includes(node.getId().get());
+    const portofolios = await AppProfileService.getInstance().getPortofolioAuthStructure(profile);
 
-    const api = await APIService.getInstance().getApiRouteByRoute(<any>{ route: apiUrl, method }, parentType);;
-    if (!api) return;
+    let concerned = portofolios.filter(({ portofolio }) => isNamed(portofolio));
+    if (concerned.length === 0) concerned = portofolios.filter(({ buildings }) => buildings.some(({ building }) => isNamed(building)));
+    if (concerned.length === 0) concerned = portofolios;
 
-    const hasAccess = await AppProfileService.getInstance().profileHasAccessToApi(profile, api);
-    if (hasAccess) return api;
+    return concerned.some(({ apis }) => apis.some(({ info }) => routeKey(info.method?.get(), info.route?.get()) === key));
 }
-
-
-
 
 // async function getProfileNode(profileId: string): Promise<SpinalNode> {
 //     let profile = await UserProfileService.getInstance().getUserProfile(profileId);

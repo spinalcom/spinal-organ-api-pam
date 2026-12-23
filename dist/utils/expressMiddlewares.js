@@ -100,6 +100,9 @@ function errorHandler(err, req, res, next) {
     if (err instanceof AuthError_1.AuthError) {
         return res.status(constant_1.HTTP_CODES.UNAUTHORIZED).send({ message: err.message });
     }
+    if (err instanceof AuthError_1.OtherError) {
+        return res.status(err.code).send({ message: err.message });
+    }
     if (err instanceof Error) {
         return res.status(constant_1.HTTP_CODES.INTERNAL_ERROR).json({
             message: 'Internal Server Error',

@@ -28,15 +28,15 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.proxyOptions = void 0;
 exports.isTryingToDownloadSvf = isTryingToDownloadSvf;
+exports.usesBuildingToken = usesBuildingToken;
+exports.isUnknownInBuilding = isUnknownInBuilding;
 exports._formatBuildingResponse = _formatBuildingResponse;
 exports.getBuildingsAuthorizedToProfile = getBuildingsAuthorizedToProfile;
 exports.getAppProfileBuildings = getAppProfileBuildings;
 exports.getUserProfileBuildings = getUserProfileBuildings;
 exports.formatUri = formatUri;
 exports.canAccess = canAccess;
-exports.tryToAccessBuildingInfo = tryToAccessBuildingInfo;
 exports.profileHasAccessToBuilding = profileHasAccessToBuilding;
-exports.profileHasAccessToApi = profileHasAccessToApi;
 exports._get_method = _get_method;
 exports.getProfileIdInTokenInfo = getProfileIdInTokenInfo;
 const constant_1 = require("../../constant");
@@ -45,13 +45,23 @@ const utils_1 = require("../../utils/pam_v1_utils/utils");
 const correspondance_1 = require("./correspondance");
 const api_exception_1 = require("../../utils/pam_v1_utils/api_exception");
 const authorization_service_1 = __importDefault(require("../../services/authorization.service"));
+const buildingUtils_1 = require("../../utils/buildingUtils");
 const apiServerEndpoint = "/api/v1/";
+const pathOf = (endpoint) => endpoint.split("?")[0];
 function isTryingToDownloadSvf(req) {
-    if (/\BIM\/file/.test(req.endpoint)) {
+    if (/BIM\/file/.test(pathOf(req.endpoint))) {
         req["endpoint"] = req.endpoint.replace("/api/v1", "");
         return true;
     }
     return false;
+}
+/** the routes PAM calls with the token of the building, for its users */
+function usesBuildingToken(endpoint) {
+    return /\/building\/read\/?$|control_endpoint_list/.test(pathOf(endpoint));
+}
+/** PAM has just checked the token of the application: a building that finds it invalid has no profile for it */
+function isUnknownInBuilding(answer) {
+    return answer.includes(constant_1.SECURITY_MESSAGES.INVALID_TOKEN);
 }
 function _formatBuildingResponse(building) {
     return {
@@ -74,13 +84,13 @@ async function getAppProfileBuildings(tokenInfo) {
     const instance = services_1.AppProfileService.getInstance();
     const profileId = tokenInfo.profile.appProfileBosConfigId;
     const buildings = await instance.getAllAuthorizedBos(profileId);
-    return buildings.map((el) => el.info.get());
+    return buildings.map((el) => (0, buildingUtils_1.publicBuildingInfo)(el.info.get()));
 }
 async function getUserProfileBuildings(tokenInfo) {
     const instance = services_1.UserProfileService.getInstance();
     const profileId = tokenInfo.profile.userProfileBosConfigId || tokenInfo.profile.profileId;
     const buildings = await instance.getAllAuthorizedBos(profileId);
-    return buildings.map((el) => el.info.get());
+    return buildings.map((el) => (0, buildingUtils_1.publicBuildingInfo)(el.info.get()));
 }
 function formatUri(argUrl, uri) {
     const base = argUrl.replace(new RegExp(`^${uri}*/`), (el) => ""); // Remove the base URI from the start of the URL
@@ -95,36 +105,9 @@ function formatUri(argUrl, uri) {
     // Reconstruct the URL with the base path and query string if it exists
     return (/^api\/v1/.test(correspondance) ? "/" + correspondance : apiServerEndpoint + correspondance) + query;
 }
-async function canAccess(buildingId, api, profileId, isAppProfile) {
-    const buildingAccess = await profileHasAccessToBuilding(profileId, buildingId, isAppProfile);
-    if (!buildingAccess)
-        return false;
-    if (!isAppProfile || tryToAccessBuildingInfo(api))
-        return true;
-    const apiNode = await services_1.APIService.getInstance().getApiRouteByRoute(api, constant_1.BUILDING_API_GROUP_TYPE);
-    if (!apiNode)
-        return false;
-    const buildingHasApi = await services_1.BuildingService.getInstance().buildingHasApi(buildingId, apiNode.getId().get());
-    if (!buildingHasApi)
-        return false;
-    const access = await profileHasAccessToApi(profileId, apiNode.getId().get(), isAppProfile);
-    return Boolean(access);
-    // const buildingAccess = await profileHasAccessToBuilding(profileId, buildingId, isAppProfile);
-    // if (!buildingAccess) return false;
-    // if (!isAppProfile || tryToAccessBuildingInfo(api)) return true;
-    // if (!apiNode) return false;
-    // const hasApi = await BuildingService.getInstance().buildingHasApi(buildingId, apiNode.getId().get());
-    // if (!hasApi) return false;
-    // const apiAccess = profileHasAccessToApi(profileId, apiNode.getId().get(), isAppProfile);
-    // const routeFound = _hasAccessToApiRoute(buildingAccess, api);
-    // if (!routeFound) return false;
-    // return true;
-}
-function tryToAccessBuildingInfo(api) {
-    if (api.method.toUpperCase() !== "GET")
-        return false;
-    const reqWithOutApi = api.route.replace("/api/v1", "");
-    return reqWithOutApi === "/" || reqWithOutApi.length == 0;
+// The building checks the routes itself, also for an application: it gets the token of the caller.
+async function canAccess(buildingId, profileId, isAppProfile) {
+    return Boolean(await profileHasAccessToBuilding(profileId, buildingId, isAppProfile));
 }
 const proxyOptions = (useV1) => {
     return {
@@ -136,22 +119,36 @@ const proxyOptions = (useV1) => {
         proxyReqOptDecorator: (proxyReqOpts, srcReq) => {
             // Add authorization header to autenticate inside BOS_Config
             const endpoint = srcReq["endpoint"];
-            const endpointIsValid = endpoint.includes("/building/read") || endpoint.includes("control_endpoint_list");
-            if (endpointIsValid && srcReq._tokenToUse) {
+            if (usesBuildingToken(endpoint) && srcReq._tokenToUse) {
                 proxyReqOpts.headers["authorization"] = srcReq._tokenToUse;
             }
             return proxyReqOpts;
         },
         limit: "500gb",
+        // time without receiving anything from the building, not the length of the whole answer
+        timeout: parseInt(process.env.BUILDING_RESPONSE_TIMEOUT) || 2 * 60 * 1000,
+        proxyErrorHandler: (error, res, next) => {
+            if (!error?.code || res.headersSent)
+                return next(error); // not a connection error
+            console.error("A building does not answer:", error.code);
+            const message = constant_1.SECURITY_MESSAGES.BUILDING_NO_ANSWER;
+            res.status(constant_1.HTTP_CODES.BAD_GATEWAY).send(useV1 ? new api_exception_1.APIException(constant_1.HTTP_CODES.BAD_GATEWAY, message).getAll() : { message });
+        },
         // This decorates the response sent to the user (it's used to match PAM V1 response format)
-        userResDecorator: (proxyRes, proxyResData) => {
+        userResDecorator: (proxyRes, proxyResData, userReq, userRes) => {
+            let statusCode = proxyRes.statusCode;
+            if (userReq._isApp && statusCode === constant_1.HTTP_CODES.UNAUTHORIZED && isUnknownInBuilding(proxyResData.toString())) {
+                statusCode = constant_1.HTTP_CODES.FORBIDDEN;
+                userRes.status(statusCode);
+                proxyResData = Buffer.from(JSON.stringify({ message: constant_1.SECURITY_MESSAGES.UNKNOWN_IN_BUILDING }));
+            }
             return new Promise((resolve, reject) => {
                 if (!useV1)
                     return resolve(proxyResData); // If not using V1, return the data as is
                 // If using V1, format the response
                 try {
-                    if (proxyRes.statusCode >= 400 && proxyRes.statusCode <= 599) {
-                        throw new api_exception_1.APIException(proxyRes.statusCode, proxyResData.toString());
+                    if (statusCode >= 400 && statusCode <= 599) {
+                        throw new api_exception_1.APIException(statusCode, proxyResData.toString());
                     }
                     const response = JSON.parse(proxyResData.toString());
                     const data = utils_1.Utils.getReturnObj(null, response, _get_method(proxyRes.req.method, proxyRes.statusCode));
@@ -168,12 +165,6 @@ const proxyOptions = (useV1) => {
 };
 exports.proxyOptions = proxyOptions;
 async function profileHasAccessToBuilding(profileId, buildingId, isAppProfile) {
-    const instance = isAppProfile ? services_1.AppProfileService.getInstance() : services_1.UserProfileService.getInstance();
-    const profile = await instance.getProfileNode(profileId);
-    // return _hasAccessToBuilding(profile, buildingId);
-    return authorization_service_1.default.getInstance().profileHasAccessToNode(profile, buildingId);
-}
-async function profileHasAccessToApi(profileId, buildingId, isAppProfile) {
     const instance = isAppProfile ? services_1.AppProfileService.getInstance() : services_1.UserProfileService.getInstance();
     const profile = await instance.getProfileNode(profileId);
     // return _hasAccessToBuilding(profile, buildingId);
@@ -212,16 +203,6 @@ function _hasAccessToBuilding(profile, buildingId) {
             return found;
     }
     return;
-}
-function _hasAccessToApiRoute(building, apiRoute) {
-    return building.apis.find((node) => {
-        const route = node.info.get();
-        if (apiRoute.method.toUpperCase() !== route.method.toUpperCase())
-            return false;
-        const routeFormatted = route.name.replace(/\{(.*?)\}/g, (el) => "(.*?)");
-        const regex = new RegExp(`^${routeFormatted}$`);
-        return apiRoute.route.match(regex);
-    });
 }
 function _get_method(method, statusCode) {
     switch (method) {

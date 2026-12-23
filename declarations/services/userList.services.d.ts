@@ -26,6 +26,12 @@ export declare class UserListService {
      */
     getUser(usernameOrId: string): Promise<SpinalNode>;
     /**
+     * Returns the user's node, creating it the first time for a user of the auth platform: PAM only
+     * creates the nodes of its admins, so a platform user has none until it stores a favorite app.
+     * @param userName - The user's name, as the session token gives it.
+     */
+    private getOrCreateUser;
+    /**
      * Adds one or more applications to the list of a user's favorite apps.
      * Only apps that are authorized for the user's profile and not already in favorites will be added.
      * @param userId - The ID of the user.

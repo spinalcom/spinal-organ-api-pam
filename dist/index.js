@@ -36,7 +36,9 @@ const constant_1 = require("./constant");
 const services_1 = require("./services");
 const adminApps_1 = require("./adminApps");
 const pamKeys_1 = require("./security/pamKeys");
+const keepRunning_1 = require("./utils/keepRunning");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+(0, keepRunning_1.keepRunningAfterRejections)();
 const organType = "PAM_API"; // The type of the organ, can be changed if needed
 const protocol = process.env.HUB_PROTOCOL;
 const hubHost = process.env.HUB_HOST;
@@ -64,6 +66,8 @@ const hubSession = spinal_core_connectorjs_type_1.spinalCore.connect(connectionU
     // const buildingApps = await createDefaultBuildingApps(); // create building apps from the portal micro-apps
     // console.log(`Default building apps initialized successfully (${buildingApps.length} created).`);
     await (0, express_1.default)(express_server_port, express_server_protocol); // launch express server
+    // not awaited: the API does not wait for the address services
+    services_1.BuildingService.getInstance().locateMissingBuildings().catch((error) => console.warn("Could not locate the buildings without position:", error?.message));
     await spinal_lib_organ_monitoring_1.default.init(hubSession, process.env.ORGAN_NAME, organType, hubHost, hubPort); // initialize connector in monitoring plateform
 })
     .catch((err) => {

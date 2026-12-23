@@ -25,8 +25,8 @@
 import * as express from "express";
 import { APP_PROFILE_TYPE, SECURITY_MESSAGES, SECURITY_NAME, USER_TYPES } from "../constant";
 import { AppProfileService, AuthentificationService, TokenService, UserProfileService } from "../services";
-import { profileHasAccessToApi, getToken } from "./utils";
-import { AuthError } from "./AuthError";
+import { appHasAccessToRoute, getToken } from "./utils";
+import { AuthError, OtherError } from "./AuthError";
 import { AdminProfileService } from "../services/adminProfile.service";
 import { SpinalNode } from "spinal-env-viewer-graph-service";
 import { IApplicationToken, IUserToken } from "../interfaces";
@@ -38,7 +38,25 @@ export async function expressAuthentication(request: express.Request, securityNa
     const token = getToken(request);
     if (!token) throw new AuthError(SECURITY_MESSAGES.INVALID_TOKEN);
 
+    // called by the routes themselves (tsoa): an application only calls those ticked in its profile
+    if (securityName === SECURITY_NAME.bearerAuth) await checkApplicationAccess(request);
+
     return token;
+}
+
+async function checkApplicationAccess(request: express.Request): Promise<void> {
+    let tokenInfo: any;
+    try {
+        tokenInfo = await checkAndGetTokenInfo(request);
+    } catch (error) {
+        if (error instanceof OtherError) throw error; // Auth does not answer
+        throw new AuthError(SECURITY_MESSAGES.INVALID_TOKEN);
+    }
+
+    if (!TokenService.getInstance().isAppToken(tokenInfo)) return;
+
+    const access = await appHasAccessToRoute(tokenInfo.profile?.appProfileBosConfigId, request.method, request.route.path, Object.values(request.params) as string[]);
+    if (!access) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 }
 
 
@@ -76,16 +94,23 @@ export async function getProfileId(request: express.Request): Promise<string> {
 
 export async function getProfileNode(req: express.Request): Promise<SpinalNode> {
     const tokenInfo = await checkAndGetTokenInfo(req);
-    const profileId = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId;
-    const isApp = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId ? false : true;
+    const isApp = TokenService.getInstance().isAppToken(tokenInfo);
 
     const instance = isApp ? AppProfileService.getInstance() : UserProfileService.getInstance();
 
-    return instance.getProfileNode(profileId);
+    return instance.getProfileNode(await getProfileId(req));
 }
 
 
-export async function checkAndGetTokenInfo(request: express.Request) {
+// a route asks for it several times, and each verification is a request to Auth
+const verifiedTokens = new WeakMap<express.Request, Promise<any>>();
+
+export function checkAndGetTokenInfo(request: express.Request): Promise<any> {
+    if (!verifiedTokens.has(request)) verifiedTokens.set(request, verifyToken(request));
+    return verifiedTokens.get(request);
+}
+
+async function verifyToken(request: express.Request) {
     // check token validity
     const token = await expressAuthentication(request);
 

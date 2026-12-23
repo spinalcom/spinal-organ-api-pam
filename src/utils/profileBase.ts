@@ -24,16 +24,15 @@ export class ProfileBase {
         if (authorizationDataFormatted.length === 0) throw new AuthError("At least one portofolio must be authorized in the profile", HTTP_CODES.BAD_REQUEST);
 
         const profileNode = await _createProfileNode(profileData);
-        const promises = [];
 
+        // one after the other: at the same time, each would create the tree of authorizations of the profile
+        const itemsAuthorized: IPortofolioAuthRes[] = [];
         for (const portofolio of authorizationDataFormatted) {
-            promises.push(this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
+            itemsAuthorized.push(await this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
         }
 
-        return Promise.all(promises).then(async (itemsAuthorized) => {
-            await this.context.addChildInContext(profileNode, this.relationName, PTR_LST_TYPE, this.context);
-            return { node: profileNode, authorized: itemsAuthorized };
-        });
+        await this.context.addChildInContext(profileNode, this.relationName, PTR_LST_TYPE, this.context);
+        return { node: profileNode, authorized: itemsAuthorized };
 
     }
 
@@ -82,16 +81,14 @@ export class ProfileBase {
         }
 
         const newAuthorizationFormatted = formatAndMergePortofolioAuthorization(newData.authorize, isCompatibleWithBosC);
-        const promises = [];
 
+        // one after the other: a portfolio left empty is removed, it must not be while a building is being added to it
         for (const portofolio of newAuthorizationFormatted) {
-            promises.push(this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
-            promises.push(this.unauthorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
+            await this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC);
+            await this.unauthorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC);
         }
 
-        return Promise.all(promises).then(() => {
-            return this.getProfileWithAuthorizedPortofolio(profileNode)
-        });
+        return this.getProfileWithAuthorizedPortofolio(profileNode);
     }
 
     /**
@@ -387,8 +384,10 @@ export class ProfileBase {
         const profileNode = profile instanceof SpinalNode ? profile : await _getProfileNode(profile, this.context);
         if (!(profileNode instanceof SpinalNode)) return;
 
-        const promises = BosId.map(id => authorizationInstance.unauthorizeProfileToAccessBos(profileNode, portofolioId, id))
-        return Promise.all(promises);
+        // one after the other: the last one removes the portfolio left empty, at the same time they would all remove it
+        const results = [];
+        for (const id of BosId) results.push(await authorizationInstance.unauthorizeProfileToAccessBos(profileNode, portofolioId, id));
+        return results;
     }
 
     /**
@@ -645,7 +644,7 @@ export class ProfileBase {
 
         let buildingProm = [];
 
-        if (isCompatibleWithBosC) buildingProm = portofolioAuth.unauthorizeBuildingIds?.map(bosId => this.unauthorizeProfileToAccessBos(profile, portofolioAuth.portofolioId, bosId));
+        if (isCompatibleWithBosC) buildingProm = [this.unauthorizeProfileToAccessBos(profile, portofolioAuth.portofolioId, portofolioAuth.unauthorizeBuildingIds || [])];
         else buildingProm = portofolioAuth.building.map(bos => this._unauthorizeIBosAuth(profile, bos, portofolioAuth.portofolioId, isCompatibleWithBosC))
 
         await Promise.all(buildingProm);

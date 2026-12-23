@@ -42,6 +42,13 @@ function withoutToken(data: any): any {
 
 const serviceInstance = AuthentificationService.getInstance();
 
+/** The credential of the registered auth platform as the admin UI may see it: never the platform token. */
+function publicPamCredential(credential: any): IPamCredential {
+    if (!credential || typeof credential !== "object") return credential;
+    const { tokenPamToAdmin, TokenBosAdmin, token, ...visible } = credential;
+    return visible;
+}
+
 @Route("/api/v1/pam")
 @Tags("Auth")
 export class AuthController extends Controller {
@@ -91,7 +98,11 @@ export class AuthController extends Controller {
             setSessionCookie(req, req.res!, token, tokenInfo.expieredToken);
             this.setStatus(HTTP_CODES.OK);
             return { code: HTTP_CODES.OK, data: withoutToken(tokenInfo) };
-        } catch (_error) {
+        } catch (error) {
+            if (error instanceof OtherError) { // Auth does not answer: the session may still be good
+                this.setStatus(error.code);
+                return { code: error.code, message: error.message };
+            }
             clearSessionCookie(req, req.res!);
             this.setStatus(HTTP_CODES.UNAUTHORIZED);
             return { code: HTTP_CODES.UNAUTHORIZED, message: SECURITY_MESSAGES.INVALID_TOKEN };
@@ -156,7 +167,7 @@ export class AuthController extends Controller {
             const registeredData = await serviceInstance.registerPamInAuthPlatform(data.urlAdmin, data.clientId, data.clientSecret);
             await serviceInstance.sendPamInfoToAuth();
             this.setStatus(HTTP_CODES.OK)
-            return registeredData;
+            return publicPamCredential(registeredData);
         } catch (error) {
             this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
@@ -165,15 +176,15 @@ export class AuthController extends Controller {
 
     @Security(SECURITY_NAME.bearerAuth)
     @Post("/update_platform_token")
-    public async updatePamTokenInAuthPlatform(@Request() req: express.Request): Promise<{ token: string; code: number } | { message: string }> {
+    public async updatePamTokenInAuthPlatform(@Request() req: express.Request): Promise<{ code: number; message: string } | { message: string }> {
         try {
             const isAdmin = await checkIfItIsAdmin(req);
             if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 
-            const data = await serviceInstance.updatePamTokenInAuthPlatform();
+            await serviceInstance.updatePamTokenInAuthPlatform(); // the new token stays in the API
 
             this.setStatus(HTTP_CODES.OK)
-            return data;
+            return { code: HTTP_CODES.OK, message: "platform token renewed" };
         } catch (error) {
             this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
@@ -191,7 +202,7 @@ export class AuthController extends Controller {
             const bosCredential = await serviceInstance.getPamCredentials();
             if (bosCredential) {
                 this.setStatus(HTTP_CODES.OK)
-                return bosCredential;
+                return publicPamCredential(bosCredential);
             }
             this.setStatus(HTTP_CODES.NOT_FOUND)
             return { message: "No admin registered" };
@@ -270,7 +281,7 @@ export class AuthController extends Controller {
             if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
             const credential = await serviceInstance.savePlatformClientSecret(data?.clientSecret);
             this.setStatus(HTTP_CODES.OK);
-            return credential;
+            return publicPamCredential(credential);
         } catch (error) {
             this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
@@ -293,6 +304,10 @@ export class AuthController extends Controller {
                 data: req.headers.origin ? withoutToken(token as any) : token
             }
         } catch (error) {
+            if (error instanceof OtherError) { // Auth does not answer
+                this.setStatus(error.code);
+                return { code: error.code, message: error.message };
+            }
             this.setStatus(HTTP_CODES.UNAUTHORIZED)
             return {
                 code: HTTP_CODES.UNAUTHORIZED,

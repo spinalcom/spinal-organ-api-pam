@@ -22,7 +22,7 @@
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
 
-import { IAdminCredential, IAppCredential, IApplicationToken, IBuilding, IOAuth2Credential, IPamCredential, IUserCredential, IUserToken } from "../interfaces";
+import { IAdminCredential, IAppCredential, IApplicationToken, IOAuth2Credential, IPamCredential, IUserCredential, IUserToken } from "../interfaces";
 import axios from "axios";
 import { SpinalGraph } from "spinal-env-viewer-graph-service";
 import { ADMIN_CREDENTIAL_CONTEXT_NAME, ADMIN_CREDENTIAL_CONTEXT_TYPE, PAM_CREDENTIAL_CONTEXT_NAME, PAM_CREDENTIAL_CONTEXT_TYPE, HTTP_CODES } from "../constant";
@@ -54,33 +54,6 @@ export class AuthentificationService {
 
     async init(graph: SpinalGraph) {
         this.graph = graph;
-    }
-
-    public async createRedirectLinkToBosConfig(buildIngInfo: IBuilding, token: string): Promise<string> {
-        const body = {};
-        const pamCredential = await this.getPamCredentials();
-        if (!pamCredential) throw new Error("No auth platform registered, register one and retry !");
-
-        if (pamCredential.urlAdmin.endsWith("/"))
-            pamCredential.urlAdmin = pamCredential.urlAdmin.replace(/\/$/, () => "") // Ensure the URL does not end with a slash
-
-
-        const data = {
-            // TokenBosAdmin: pamCredential.tokenPamToAdmin,
-            // platformId: pamCredential.idPlateform,
-            bosurl: buildIngInfo.bosUrl,
-            bosApiUrl: buildIngInfo.apiUrl,
-            // buildingId: buildIngInfo.id,
-            token
-        }
-
-        return axios.post(`${pamCredential.urlAdmin}/tokens/generate_redirect_url`, data).then((result) => {
-            // console.log("result data", result.data)
-            const sessionId = result.data.sessionId;
-            if (!sessionId) return pamCredential.urlAdmin + "/tokens/redirect/error" // edit this to return an error url
-
-            return `${pamCredential.urlAdmin}/tokens/redirect/${sessionId}` // edit this to return result.data.url
-        })
     }
 
     public consumeCodeUnique(code: string): Promise<any> {

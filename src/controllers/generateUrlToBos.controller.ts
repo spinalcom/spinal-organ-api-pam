@@ -3,7 +3,8 @@ import { HTTP_CODES, SECURITY_NAME } from "../constant";
 import * as express from "express";
 import { getProfileNode } from "../security/authentication";
 import AuthorizationService from "../services/authorization.service";
-import { AuthentificationService } from "../services";
+import { BuildingOpeningService } from "../services/buildingOpening.service";
+import { IBuildingOpening } from "../interfaces";
 import { getToken } from "../security/utils";
 
 @Route("/api/v1/pam")
@@ -16,7 +17,8 @@ export class GenerateUrlToBosController extends Controller {
 
     @Security(SECURITY_NAME.bearerAuth)
     @Post("/generate_url_to_bos/{buildingId}")
-    public async generateUrlToBos(@Request() req: express.Request, @Path() buildingId: string): Promise<{ url: string } | { message: string }> {
+    public async generateUrlToBos(@Request() req: express.Request, @Path() buildingId: string): Promise<IBuildingOpening | { message: string }> {
+        this.setHeader("Cache-Control", "no-store");
         try {
             const profile = await getProfileNode(req);
             const buildingNode = await AuthorizationService.getInstance().profileHasAccessToNode(profile, buildingId);
@@ -27,10 +29,10 @@ export class GenerateUrlToBosController extends Controller {
             }
 
             const token = getToken(req);
-            const url = await AuthentificationService.getInstance().createRedirectLinkToBosConfig(buildingNode.info.get(), token);
+            const opening = await BuildingOpeningService.getInstance().open(buildingNode.info.get(), token);
             this.setStatus(HTTP_CODES.OK);
 
-            return { url };
+            return opening;
 
         } catch (error) {
             this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);

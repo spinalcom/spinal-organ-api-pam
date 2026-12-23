@@ -67,6 +67,7 @@ const authentication_1 = require("../../security/authentication");
 const utils_1 = require("./utils");
 const utils_2 = require("../../utils/pam_v1_utils/utils");
 const AuthError_1 = require("../../security/AuthError");
+const buildingUtils_1 = require("../../utils/buildingUtils");
 const api_exception_1 = require("../../utils/pam_v1_utils/api_exception");
 const bodyParser = __importStar(require("body-parser"));
 const expressMiddlewares_1 = require("../../utils/expressMiddlewares");
@@ -74,7 +75,6 @@ const atob_1 = __importDefault(require("atob"));
 function configureProxy(app, useV1 = false) {
     if (useV1)
         _useV1Routes(app);
-    let apiData = { url: "", clientId: "", secretId: "", token: "" };
     const uri = !useV1 ? constant_1.BOS_BASE_URI_V2 : `(${constant_1.BOS_BASE_URI_V1}|${constant_1.BOS_BASE_URI_V1_2})`;
     const routes = (!useV1 ? [constant_1.BOS_BASE_URI_V2] : [constant_1.BOS_BASE_URI_V1, constant_1.BOS_BASE_URI_V1_2]).map((base) => `${base}/:building_id{/*splat}`);
     app.all(routes, async (req, res, next) => {
@@ -86,14 +86,10 @@ function configureProxy(app, useV1 = false) {
             //////////////////////////////////////////////
             const building = await services_1.BuildingService.getInstance().getBuildingById(building_id);
             if (!building)
-                return new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
-            // apiData.token = building.info.tokenToUse?.get() || "";
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
             const url = building.info.apiUrl.get();
             const token = building.info.tokenToUse?.get() || "";
-            apiData.url = url;
             req._bosTargetUrl = url;
-            if (token && token.trim().length > 0)
-                req._tokenToUse = `Bearer ${token}`;
             //////////////////////////////////////////////
             //   Condition to skip .svf file downloading
             //////////////////////////////////////////////
@@ -103,21 +99,24 @@ function configureProxy(app, useV1 = false) {
             const isAppProfile = services_1.TokenService.getInstance().isAppToken(tokenInfo);
             const profileId = tokenInfo.profile.appProfileBosConfigId || tokenInfo.profile.userProfileBosConfigId || tokenInfo.profile.profileId;
             // if (tokenInfo.userInfo?.type != USER_TYPES.ADMIN) {
-            const access = await (0, utils_1.canAccess)(building_id, { method: req.method, route: req.endpoint }, profileId, isAppProfile);
+            const access = await (0, utils_1.canAccess)(building_id, profileId, isAppProfile);
             if (!access)
                 throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            req._isApp = isAppProfile;
+            // an application keeps its own token: the building checks what it may call
+            if (!isAppProfile && token.trim().length > 0)
+                req._tokenToUse = `Bearer ${token}`;
             // }
             //////////////////////////////////////////////
             //   Condition to check
             //////////////////////////////////////////////
             const reqWithOutApi = req.endpoint.replace("/api/v1", "");
             if (reqWithOutApi === "/" || reqWithOutApi.length == 0) {
-                let data = building.info.get();
+                let data = (0, buildingUtils_1.publicBuildingInfo)(building.info.get());
                 if (useV1)
                     data = utils_2.Utils.getReturnObj(null, (0, utils_1._formatBuildingResponse)(data), req.method, "READ");
                 return res.status(constant_1.HTTP_CODES.OK).send(data);
             }
-            // apiData.url = building.info.apiUrl.get();
             next();
         }
         catch (error) {
@@ -126,9 +125,13 @@ function configureProxy(app, useV1 = false) {
                 const err = utils_2.Utils.getErrObj(apiExc, "");
                 return res.status(Number.isInteger(err.code) ? err.code : constant_1.HTTP_CODES.INTERNAL_ERROR).send(err.msg);
             }
-            return res.status(constant_1.HTTP_CODES.UNAUTHORIZED).send(error.message);
+            return res.status(refusalCode(error)).send(error.message);
         }
-    }, (0, express_http_proxy_1.default)((req) => apiData.url, (0, utils_1.proxyOptions)(useV1)));
+    }, (0, express_http_proxy_1.default)((req) => req._bosTargetUrl, (0, utils_1.proxyOptions)(useV1)));
+}
+/** a refusal is a 401, unless the token could not be checked (Auth does not answer) */
+function refusalCode(error) {
+    return error instanceof AuthError_1.OtherError ? error.code : constant_1.HTTP_CODES.UNAUTHORIZED;
 }
 function _useV1Routes(app) {
     app.get("/v1/building_list", async (req, res) => {
@@ -148,10 +151,11 @@ function _useV1Routes(app) {
             return res.send(data);
         }
         catch (error) {
-            return res.status(constant_1.HTTP_CODES.UNAUTHORIZED).send({
-                statusCode: constant_1.HTTP_CODES.UNAUTHORIZED,
-                status: constant_1.HTTP_CODES.UNAUTHORIZED,
-                code: constant_1.HTTP_CODES.UNAUTHORIZED,
+            const code = refusalCode(error);
+            return res.status(code).send({
+                statusCode: code,
+                status: code,
+                code,
                 message: error.message,
             });
         }
@@ -171,6 +175,8 @@ function _useV1Routes(app) {
             return res.status(code).send(formatResponse(data, credential));
         }
         catch (error) {
+            if (error instanceof AuthError_1.OtherError)
+                return res.status(error.code).send({ code: error.code, message: error.message, description: error.message });
             const status = error.code || constant_1.HTTP_CODES.UNAUTHORIZED;
             res.status(Number.isInteger(status) ? status : constant_1.HTTP_CODES.INTERNAL_ERROR).send({
                 code: error.code || constant_1.HTTP_CODES.UNAUTHORIZED,

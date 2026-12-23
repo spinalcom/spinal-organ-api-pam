@@ -6,6 +6,7 @@ import { USER_TYPES } from "../constant";
 import { AuthentificationService, UserProfileService } from "../services";
 import { IPamCredential } from "../interfaces";
 import axios from "axios";
+import { logRequestError } from "./logRequestError";
 
 
 export function checkIfUserExists(userName: string, context: SpinalContext): Promise<boolean> {
@@ -84,7 +85,7 @@ export function getUserInfo(userId: string, adminCredential: IPamCredential, use
     return axios.get(`${adminCredential.urlAdmin}/users/${userId}`, config).then((result) => {
         return result.data;
     }).catch((err) => {
-        console.error(err);
+        logRequestError("Could not get the user from Auth", err);
     })
 }
 
@@ -94,7 +95,7 @@ export function getUserInfoByToken(adminCredential: IPamCredential, userToken: s
     return axios.post(`${adminCredential.urlAdmin}/users/userInfo`, data).then((result) => {
         return result.data;
     }).catch((err) => {
-        console.error(err);
+        logRequestError("Could not get the user from Auth", err);
     })
 }
 

@@ -1,0 +1,1 @@
+{"version":3,"file":"logRequestError.js","sourceRoot":"","sources":["../../src/utils/logRequestError.ts"],"names":[],"mappings":";;AACA,0CAEC;AAHD,6GAA6G;AAC7G,SAAgB,eAAe,CAAC,IAAY,EAAE,KAAU;IACpD,OAAO,CAAC,KAAK,CAAC,GAAG,IAAI,GAAG,EAAE,KAAK,EAAE,QAAQ,EAAE,MAAM,IAAI,KAAK,EAAE,IAAI,IAAI,KAAK,EAAE,OAAO,CAAC,CAAC;AACxF,CAAC"}

@@ -487,6 +487,7 @@
                     401,
                     403,
                     404,
+                    409,
                     410,
                     429,
                     500,
@@ -533,6 +534,9 @@
                         "type": "string"
                     },
                     "description": {
+                        "type": "string"
+                    },
+                    "authPlatformId": {
                         "type": "string"
                     },
                     "tokenToUse": {
@@ -592,6 +596,144 @@
                     }
                 ]
             },
+            "IFoundBuilding": {
+                "description": "what auth and bos_config know of a building, to fill the form before it is added",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "address": {
+                        "type": "string"
+                    },
+                    "bosUrl": {
+                        "type": "string"
+                    },
+                    "apiUrl": {
+                        "type": "string"
+                    },
+                    "floors": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "area": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "indicatorProfiles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "name",
+                    "address",
+                    "bosUrl",
+                    "apiUrl",
+                    "floors",
+                    "area",
+                    "indicatorProfiles"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
+            "IFoundAddress": {
+                "properties": {
+                    "label": {
+                        "type": "string"
+                    },
+                    "lat": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "lng": {
+                        "type": "number",
+                        "format": "double"
+                    }
+                },
+                "required": [
+                    "label",
+                    "lat",
+                    "lng"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
+            "IBuildingDeniedReason": {
+                "type": "string",
+                "enum": [
+                    "not-allowed",
+                    "not-registered",
+                    "refused",
+                    "auth-link"
+                ],
+                "description": "not-allowed: the type of PAM in auth is not PAM; not-registered: the building is not in auth; refused: by the building itself;\nauth-link: the building could not check the token with auth, it is not linked to auth or cannot reach it"
+            },
+            "IBuildingConnection": {
+                "description": "the answer of a building's API to PAM: denied when it refuses the token, unreachable when it is not a bos_config or does not answer",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "connected",
+                            "denied",
+                            "unreachable"
+                        ]
+                    },
+                    "floors": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "area": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/IBuildingDeniedReason"
+                    }
+                },
+                "required": [
+                    "status"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
+            "IBuildingConnectionTest": {
+                "properties": {
+                    "apiUrl": {
+                        "type": "string"
+                    },
+                    "tokenToUse": {
+                        "type": "string"
+                    },
+                    "buildingId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "apiUrl"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
+            "IBuildingOpening": {
+                "description": "signedIn: false when the user has to sign in on the portal",
+                "properties": {
+                    "url": {
+                        "type": "string"
+                    },
+                    "signedIn": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "url",
+                    "signedIn"
+                ],
+                "type": "object",
+                "additionalProperties": false
+            },
             "IPortofolioInfo": {
                 "properties": {
                     "name": {
@@ -649,10 +791,52 @@
                 "type": "object",
                 "additionalProperties": false
             },
+            "Partial_IBuilding_": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "aliasName": {
+                        "type": "string"
+                    },
+                    "bosUrl": {
+                        "type": "string"
+                    },
+                    "apiUrl": {
+                        "type": "string"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "clientSecret": {
+                        "type": "string"
+                    },
+                    "address": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "authPlatformId": {
+                        "type": "string"
+                    },
+                    "tokenToUse": {
+                        "type": "string"
+                    },
+                    "cpProfileName": {
+                        "type": "string"
+                    },
+                    "location": {
+                        "$ref": "#/components/schemas/ILocation"
+                    }
+                },
+                "type": "object",
+                "description": "Make all properties in T optional"
+            },
             "IBuildingCreation": {
                 "allOf": [
                     {
-                        "$ref": "#/components/schemas/IBuilding"
+                        "$ref": "#/components/schemas/Partial_IBuilding_"
                     },
                     {
                         "properties": {
@@ -667,11 +851,18 @@
                                     "type": "string"
                                 },
                                 "type": "array"
+                            },
+                            "apiUrl": {
+                                "type": "string"
                             }
                         },
+                        "required": [
+                            "apiUrl"
+                        ],
                         "type": "object"
                     }
-                ]
+                ],
+                "description": "the API URL is enough: the rest is read from auth and bos_config, unless it is given; with a token, everything is given"
             },
             "WEBSOCKET_STATE": {
                 "enum": [
@@ -1081,6 +1272,68 @@
                 }
             }
         },
+        "/api/v1/pam/import_portofolio_apis_routes_from_url": {
+            "post": {
+                "operationId": "ImportPortofolioSwaggerFromUrl",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "items": {
+                                                "$ref": "#/components/schemas/IApiRoute"
+                                            },
+                                            "type": "array"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "tags": [
+                    "Apis"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "url": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "url"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/pam/create_bos_api_route": {
             "post": {
                 "operationId": "CreateBosApiRoute",
@@ -1386,6 +1639,68 @@
                                 "required": [
                                     "file"
                                 ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/pam/import_bos_apis_routes_from_url": {
+            "post": {
+                "operationId": "ImportBosSwaggerFromUrl",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "items": {
+                                                "$ref": "#/components/schemas/IApiRoute"
+                                            },
+                                            "type": "array"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "tags": [
+                    "Apis"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "url": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "url"
+                                ],
+                                "type": "object"
                             }
                         }
                     }
@@ -3854,17 +4169,17 @@
                                     "anyOf": [
                                         {
                                             "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                },
                                                 "code": {
                                                     "type": "number",
                                                     "format": "double"
-                                                },
-                                                "token": {
-                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
-                                                "code",
-                                                "token"
+                                                "message",
+                                                "code"
                                             ],
                                             "type": "object"
                                         },
@@ -4191,7 +4506,8 @@
                                                     "type": "string"
                                                 },
                                                 "code": {
-                                                    "$ref": "#/components/schemas/HTTP_CODES"
+                                                    "type": "number",
+                                                    "format": "double"
                                                 }
                                             },
                                             "required": [
@@ -4578,6 +4894,184 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/IEditBuilding"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/pam/find_building": {
+            "post": {
+                "operationId": "FindBuilding",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/IFoundBuilding"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Checks that a building exists in auth and reads its information, to fill the form before it is added.",
+                "tags": [
+                    "Building"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "apiUrl": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "apiUrl"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/pam/search_address": {
+            "post": {
+                "operationId": "SearchAddress",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "items": {
+                                                "$ref": "#/components/schemas/IFoundAddress"
+                                            },
+                                            "type": "array"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "The addresses that match a text, with their position. worldwide: not only in France; not to be used while typing.",
+                "tags": [
+                    "Building"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "worldwide": {
+                                        "type": "boolean"
+                                    },
+                                    "address": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "address"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/pam/test_building_connection": {
+            "post": {
+                "operationId": "TestBuildingConnection",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/IBuildingConnection"
+                                        },
+                                        {
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Reads the API of a building with the values of the form, before they are saved.",
+                "tags": [
+                    "Building"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IBuildingConnectionTest"
                             }
                         }
                     }
@@ -5049,7 +5543,11 @@
                 "tags": [
                     "Building"
                 ],
-                "security": [],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
                 "parameters": [
                     {
                         "in": "path",
@@ -5262,15 +5760,7 @@
                                 "schema": {
                                     "anyOf": [
                                         {
-                                            "properties": {
-                                                "url": {
-                                                    "type": "string"
-                                                }
-                                            },
-                                            "required": [
-                                                "url"
-                                            ],
-                                            "type": "object"
+                                            "$ref": "#/components/schemas/IBuildingOpening"
                                         },
                                         {
                                             "properties": {

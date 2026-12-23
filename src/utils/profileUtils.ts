@@ -24,6 +24,8 @@
 
 import { APP_PROFILE_TYPE } from "../constant";
 import { IBosAuth, IPortofolioAuth, IProfile, IProfileRes, IPortofolioAuthRes, IBosAuthRes, IPortofolioData, IBosData, IProfileData, ItemsIds } from "../interfaces";
+import { publicBuildingInfo } from "./buildingUtils";
+import { portofolioRouteInfo } from "./adminRoutes";
 import { SpinalContext, SpinalGraph, SpinalGraphService, SpinalNode } from 'spinal-env-viewer-graph-service'
 
 export function _formatProfile(data: IProfileRes): IProfileData {
@@ -38,14 +40,14 @@ export function _formatPortofolioAuthRes(data: IPortofolioAuthRes): IPortofolioD
     return {
         ...data.portofolio.info.get(),
         apps: _getNodeListInfo(data.apps),
-        apis: _getNodeListInfo(data.apis),
+        apis: (data.apis || []).map(portofolioRouteInfo),
         buildings: data.buildings.map(el => _formatBosAuthRes(el))
     }
 }
 
 export function _formatBosAuthRes(data: IBosAuthRes): IBosData {
     return {
-        ...data.building.info.get(),
+        ...publicBuildingInfo(data.building.info.get()),
         apps: _getNodeListInfo(data.apps),
         apis: _getNodeListInfo(data.apis)
     }
@@ -77,6 +79,7 @@ export function formatAndMergeBosAuthorization(itemsToAuthorize: IBosAuth[]): IB
 
 export function formatAndMergePortofolioAuthorization(itemsToAuthorize: IPortofolioAuth[], isCompatibleWithBosC: boolean): IPortofolioAuth[] {
 
+    itemsToAuthorize = (itemsToAuthorize || []).map(item => ({ ...item, building: item.building || [] }));
     itemsToAuthorize = removeEmptyBuildings(itemsToAuthorize, isCompatibleWithBosC);
     itemsToAuthorize = removeInvalidPortofolio(itemsToAuthorize);
 

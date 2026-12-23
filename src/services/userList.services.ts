@@ -24,14 +24,15 @@
 
 import axios from "axios";
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
-import { USER_LIST_CONTEXT_TYPE, USER_LIST_CONTEXT_NAME, ADMIN_USERNAME, PTR_LST_TYPE, CONTEXT_TO_ADMIN_USER_RELATION, HTTP_CODES, CONTEXT_TO_USER_RELATION_NAME, USER_TO_FAVORITE_APP_RELATION } from "../constant";
+import { USER_LIST_CONTEXT_TYPE, USER_LIST_CONTEXT_NAME, ADMIN_USERNAME, PTR_LST_TYPE, CONTEXT_TO_ADMIN_USER_RELATION, HTTP_CODES, CONTEXT_TO_USER_RELATION_NAME, USER_TO_FAVORITE_APP_RELATION, USER_TYPES } from "../constant";
 import { IUserCredential, IUserToken } from "../interfaces";
 import * as fs from "fs";
 import * as path from "path";
 import { TokenService } from "./token.service";
 import { authorizationInstance } from "./authorization.service";
 import { _convertListToObj, comparePassword, createNewUserNode, filterReferenceNodes, generatePassword, getAuthorizedAppsAsObj, getPamCredentials, getProfileInfo, getUserInfo, getUserInfoByToken } from "../utils/userListUtils";
-import { getOriginalNodeFromReference } from "../utils/authorizationUtils";
+import { createNodeReference, getOriginalNodeFromReference } from "../utils/authorizationUtils";
+import { logRequestError } from "../utils/logRequestError";
 
 
 /** failed admin logins by user name: ADMIN_LOGIN_MAX_ATTEMPTS failures lock it for ADMIN_LOGIN_LOCKOUT_MS */
@@ -126,6 +127,20 @@ export class UserListService {
         return users.find(el => el.info.userName?.get() === usernameOrId || el.info.userId?.get() === usernameOrId);
     }
 
+    /**
+     * Returns the user's node, creating it the first time for a user of the auth platform: PAM only
+     * creates the nodes of its admins, so a platform user has none until it stores a favorite app.
+     * @param userName - The user's name, as the session token gives it.
+     */
+    private async getOrCreateUser(userName: string): Promise<SpinalNode> {
+        const user = await this.getUser(userName);
+        if (user) return user;
+
+        const userNode = new SpinalNode(userName, USER_TYPES.USER);
+        userNode.info.add_attr({ userName, userType: USER_TYPES.USER });
+        return this.context.addChildInContext(userNode, CONTEXT_TO_USER_RELATION_NAME, PTR_LST_TYPE, this.context);
+    }
+
     ///////////////////////////////////////////////
     //              Favorite Apps                //
     ///////////////////////////////////////////////
@@ -142,7 +157,8 @@ export class UserListService {
      * @returns A promise resolving to an array of SpinalNode objects representing the added favorite apps.
      */
     public async addAppToUserFavorite(userId: string, userProfileId: string, appIds: string | string[], portofolioId: string, buildingId?: string): Promise<SpinalNode[]> {
-        const user = await this.getUser(userId);
+        if (!userId) throw { code: HTTP_CODES.UNAUTHORIZED, message: "unknown user" };
+        const user = await this.getOrCreateUser(userId);
 
         if (!Array.isArray(appIds)) appIds = [appIds];
 
@@ -157,7 +173,7 @@ export class UserListService {
             const app = authorizedAppsObj[appId];
             if (!app || favoriteAppsObj[appId]) continue;
 
-            const reference = await (authorizationInstance as any)._createNodeReference(app);
+            const reference = await createNodeReference(app);
             reference.info.add_attr({ appId, portofolioId });
             if (buildingId) reference.info.add_attr({ buildingId });
 
@@ -199,6 +215,7 @@ export class UserListService {
         if (!Array.isArray(appIds)) appIds = [appIds];
 
         const user = await this.getUser(userId);
+        if (!user) return []; // a user without a node has no favorite app
         const favoriteApps = await user.getChildren(USER_TO_FAVORITE_APP_RELATION);
         const favoriteAppObj = _convertListToObj(favoriteApps, "appId");
 
@@ -360,7 +377,7 @@ export class UserListService {
                 data
             }
         }).catch(err => {
-            console.error(err)
+            logRequestError("User login refused by Auth", err);
             return {
                 code: HTTP_CODES.UNAUTHORIZED,
                 data: "bad credential"

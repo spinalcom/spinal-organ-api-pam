@@ -62,6 +62,13 @@ export declare class APIService {
      * @param buffer Swagger file buffer
      * @param routeGroupType Parent group type ("BuildingApis" or "PortofolioApis")
      */
+    /**
+     * Fetches a swagger (OpenAPI) file from its URL, for createRoutesFromSwaggerFile: the API fetches it,
+     * so that the API giving it needs no CORS rule for the portal. http(s) only, no redirect, 10 MB at most.
+     * @param url - The URL of the swagger file, e.g. https://api.example.com/swagger.json
+     * @returns A promise that resolves to the file's content.
+     */
+    fetchSwaggerFile(url: string): Promise<Buffer>;
     createRoutesFromSwaggerFile(buffer: Buffer, routeGroupType: any): Promise<SpinalNode[]>;
     /**
      * Gets or creates the API routes group node for the given type.
@@ -77,11 +84,7 @@ export declare class APIService {
      * Gets the HTTP method from a Swagger path object.
      * @param path Swagger path object
      */
-    private _getRequestMethod;
-    /**
-     * Gets the first tag from a Swagger path data object.
-     * @param item Swagger path data
-     */
+    private _getRequestMethods;
     private _getRequestTags;
     /**
      * Gets the OAuth scope from a Swagger path data object.
@@ -93,9 +96,4 @@ export declare class APIService {
      * @param buffer Buffer containing Swagger JSON
      */
     private _readBuffer;
-    /**
-     * Formats a route string into a regular expression for matching.
-     * @param route Route string
-     */
-    private _formatRouteAsRegexp;
 }

@@ -50,29 +50,6 @@ class AuthentificationService {
     async init(graph) {
         this.graph = graph;
     }
-    async createRedirectLinkToBosConfig(buildIngInfo, token) {
-        const body = {};
-        const pamCredential = await this.getPamCredentials();
-        if (!pamCredential)
-            throw new Error("No auth platform registered, register one and retry !");
-        if (pamCredential.urlAdmin.endsWith("/"))
-            pamCredential.urlAdmin = pamCredential.urlAdmin.replace(/\/$/, () => ""); // Ensure the URL does not end with a slash
-        const data = {
-            // TokenBosAdmin: pamCredential.tokenPamToAdmin,
-            // platformId: pamCredential.idPlateform,
-            bosurl: buildIngInfo.bosUrl,
-            bosApiUrl: buildIngInfo.apiUrl,
-            // buildingId: buildIngInfo.id,
-            token
-        };
-        return axios_1.default.post(`${pamCredential.urlAdmin}/tokens/generate_redirect_url`, data).then((result) => {
-            // console.log("result data", result.data)
-            const sessionId = result.data.sessionId;
-            if (!sessionId)
-                return pamCredential.urlAdmin + "/tokens/redirect/error"; // edit this to return an error url
-            return `${pamCredential.urlAdmin}/tokens/redirect/${sessionId}`; // edit this to return result.data.url
-        });
-    }
     consumeCodeUnique(code) {
         try {
             return spinalCodeUnique_service_1.SpinalCodeUniqueService.getInstance().consumeCode(code);

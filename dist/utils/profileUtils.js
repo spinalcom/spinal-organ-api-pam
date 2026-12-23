@@ -36,6 +36,8 @@ exports._getProfileNode = _getProfileNode;
 exports._renameProfile = _renameProfile;
 exports._getProfileNodeGraph = _getProfileNodeGraph;
 const constant_1 = require("../constant");
+const buildingUtils_1 = require("./buildingUtils");
+const adminRoutes_1 = require("./adminRoutes");
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
 function _formatProfile(data) {
     return {
@@ -47,13 +49,13 @@ function _formatPortofolioAuthRes(data) {
     return {
         ...data.portofolio.info.get(),
         apps: _getNodeListInfo(data.apps),
-        apis: _getNodeListInfo(data.apis),
+        apis: (data.apis || []).map(adminRoutes_1.portofolioRouteInfo),
         buildings: data.buildings.map(el => _formatBosAuthRes(el))
     };
 }
 function _formatBosAuthRes(data) {
     return {
-        ...data.building.info.get(),
+        ...(0, buildingUtils_1.publicBuildingInfo)(data.building.info.get()),
         apps: _getNodeListInfo(data.apps),
         apis: _getNodeListInfo(data.apis)
     };
@@ -76,6 +78,7 @@ function formatAndMergeBosAuthorization(itemsToAuthorize) {
     return mergeBosAuth(buildingValids);
 }
 function formatAndMergePortofolioAuthorization(itemsToAuthorize, isCompatibleWithBosC) {
+    itemsToAuthorize = (itemsToAuthorize || []).map(item => ({ ...item, building: item.building || [] }));
     itemsToAuthorize = removeEmptyBuildings(itemsToAuthorize, isCompatibleWithBosC);
     itemsToAuthorize = removeInvalidPortofolio(itemsToAuthorize);
     return mergePortofolioAuth(itemsToAuthorize);

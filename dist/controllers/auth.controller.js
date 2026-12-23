@@ -86,6 +86,13 @@ function withoutToken(data) {
     return rest;
 }
 const serviceInstance = services_1.AuthentificationService.getInstance();
+/** The credential of the registered auth platform as the admin UI may see it: never the platform token. */
+function publicPamCredential(credential) {
+    if (!credential || typeof credential !== "object")
+        return credential;
+    const { tokenPamToAdmin, TokenBosAdmin, token, ...visible } = credential;
+    return visible;
+}
 let AuthController = class AuthController extends tsoa_1.Controller {
     constructor() {
         super();
@@ -127,7 +134,11 @@ let AuthController = class AuthController extends tsoa_1.Controller {
             this.setStatus(constant_1.HTTP_CODES.OK);
             return { code: constant_1.HTTP_CODES.OK, data: withoutToken(tokenInfo) };
         }
-        catch (_error) {
+        catch (error) {
+            if (error instanceof AuthError_1.OtherError) { // Auth does not answer: the session may still be good
+                this.setStatus(error.code);
+                return { code: error.code, message: error.message };
+            }
             (0, session_1.clearSessionCookie)(req, req.res);
             this.setStatus(constant_1.HTTP_CODES.UNAUTHORIZED);
             return { code: constant_1.HTTP_CODES.UNAUTHORIZED, message: constant_1.SECURITY_MESSAGES.INVALID_TOKEN };
@@ -181,7 +192,7 @@ let AuthController = class AuthController extends tsoa_1.Controller {
             const registeredData = await serviceInstance.registerPamInAuthPlatform(data.urlAdmin, data.clientId, data.clientSecret);
             await serviceInstance.sendPamInfoToAuth();
             this.setStatus(constant_1.HTTP_CODES.OK);
-            return registeredData;
+            return publicPamCredential(registeredData);
         }
         catch (error) {
             this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
@@ -193,9 +204,9 @@ let AuthController = class AuthController extends tsoa_1.Controller {
             const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
             if (!isAdmin)
                 throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
-            const data = await serviceInstance.updatePamTokenInAuthPlatform();
+            await serviceInstance.updatePamTokenInAuthPlatform(); // the new token stays in the API
             this.setStatus(constant_1.HTTP_CODES.OK);
-            return data;
+            return { code: constant_1.HTTP_CODES.OK, message: "platform token renewed" };
         }
         catch (error) {
             this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
@@ -210,7 +221,7 @@ let AuthController = class AuthController extends tsoa_1.Controller {
             const bosCredential = await serviceInstance.getPamCredentials();
             if (bosCredential) {
                 this.setStatus(constant_1.HTTP_CODES.OK);
-                return bosCredential;
+                return publicPamCredential(bosCredential);
             }
             this.setStatus(constant_1.HTTP_CODES.NOT_FOUND);
             return { message: "No admin registered" };
@@ -273,7 +284,7 @@ let AuthController = class AuthController extends tsoa_1.Controller {
                 throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
             const credential = await serviceInstance.savePlatformClientSecret(data?.clientSecret);
             this.setStatus(constant_1.HTTP_CODES.OK);
-            return credential;
+            return publicPamCredential(credential);
         }
         catch (error) {
             this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
@@ -294,6 +305,10 @@ let AuthController = class AuthController extends tsoa_1.Controller {
             };
         }
         catch (error) {
+            if (error instanceof AuthError_1.OtherError) { // Auth does not answer
+                this.setStatus(error.code);
+                return { code: error.code, message: error.message };
+            }
             this.setStatus(constant_1.HTTP_CODES.UNAUTHORIZED);
             return {
                 code: constant_1.HTTP_CODES.UNAUTHORIZED,

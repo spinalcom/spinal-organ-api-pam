@@ -130,12 +130,16 @@ let BuildingController = class BuildingController extends tsoa_1.Controller {
             const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
             if (!isAdmin)
                 throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
-            await serviceInstance.deleteBuildingById(id);
+            const deleted = await serviceInstance.deleteBuildingById(id);
+            if (!deleted) {
+                this.setStatus(constant_1.HTTP_CODES.NOT_FOUND);
+                return { message: `no building found for ${id}` };
+            }
             this.setStatus(constant_1.HTTP_CODES.OK);
             return { message: "building deleted" };
         }
         catch (error) {
-            this.setStatus(constant_1.HTTP_CODES.INTERNAL_ERROR);
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
         }
     }
@@ -144,7 +148,6 @@ let BuildingController = class BuildingController extends tsoa_1.Controller {
             const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
             if (!isAdmin)
                 throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
-            // await serviceInstance.set(data);
             const node = await serviceInstance.updateBuilding(id, data);
             if (node) {
                 const data = await (0, buildingUtils_1.formatBuildingStructure)(node);
@@ -156,7 +159,52 @@ let BuildingController = class BuildingController extends tsoa_1.Controller {
             return { message: `no building found for ${id}` };
         }
         catch (error) {
-            this.setStatus(constant_1.HTTP_CODES.INTERNAL_ERROR);
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+    /** Checks that a building exists in auth and reads its information, to fill the form before it is added. */
+    async findBuilding(req, body) {
+        try {
+            const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
+            if (!isAdmin)
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            const building = await serviceInstance.findBuilding(body.apiUrl);
+            this.setStatus(constant_1.HTTP_CODES.OK);
+            return building;
+        }
+        catch (error) {
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+    /** The addresses that match a text, with their position. worldwide: not only in France; not to be used while typing. */
+    async searchAddress(req, body) {
+        try {
+            const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
+            if (!isAdmin)
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            const addresses = await services_1.AddressService.getInstance().search(body.address, body.worldwide);
+            this.setStatus(constant_1.HTTP_CODES.OK);
+            return addresses;
+        }
+        catch (error) {
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+    /** Reads the API of a building with the values of the form, before they are saved. */
+    async testBuildingConnection(req, data) {
+        try {
+            const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
+            if (!isAdmin)
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            const connection = await serviceInstance.testConnection(data);
+            this.setStatus(constant_1.HTTP_CODES.OK);
+            return connection;
+        }
+        catch (error) {
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
         }
     }
@@ -283,7 +331,6 @@ let BuildingController = class BuildingController extends tsoa_1.Controller {
             return { message: error.message };
         }
     }
-    // @Security(SECURITY_NAME.profile)
     async getApiFromBuilding(req, buildingId, apiId) {
         try {
             const profile = await (0, authentication_1.getProfileNode)(req);
@@ -384,6 +431,33 @@ __decorate([
 ], BuildingController.prototype, "editBuilding", null);
 __decorate([
     (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
+    (0, tsoa_1.Post)("/find_building"),
+    __param(0, (0, tsoa_1.Request)()),
+    __param(1, (0, tsoa_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], BuildingController.prototype, "findBuilding", null);
+__decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
+    (0, tsoa_1.Post)("/search_address"),
+    __param(0, (0, tsoa_1.Request)()),
+    __param(1, (0, tsoa_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], BuildingController.prototype, "searchAddress", null);
+__decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
+    (0, tsoa_1.Post)("/test_building_connection"),
+    __param(0, (0, tsoa_1.Request)()),
+    __param(1, (0, tsoa_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], BuildingController.prototype, "testBuildingConnection", null);
+__decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
     (0, tsoa_1.Post)("/add_app_to_building/{buildingId}"),
     __param(0, (0, tsoa_1.Request)()),
     __param(1, (0, tsoa_1.Path)()),
@@ -449,6 +523,7 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], BuildingController.prototype, "getApisFromBuilding", null);
 __decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
     (0, tsoa_1.Get)("/get_apiRoute_from_building/{buildingId}/{apiId}"),
     __param(0, (0, tsoa_1.Request)()),
     __param(1, (0, tsoa_1.Path)()),

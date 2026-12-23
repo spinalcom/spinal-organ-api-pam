@@ -38,6 +38,7 @@ import { AdminProfileService } from './adminProfile.service';
 import { removeNodeReferences, removeRelationFromReference } from '../utils/authorizationUtils';
 import { formatBuildingStructure } from '../utils/buildingUtils';
 import { formatAndMergePortofolioAuthorization } from '../utils/profileUtils';
+import { portofolioRouteInfo } from "../utils/adminRoutes";
 
 const adminProfileInstance = AdminProfileService.getInstance();
 
@@ -596,7 +597,7 @@ export class PortofolioService {
     return {
       ...data.node.info.get(),
       apps: (data.apps || []).map((app) => app.info.get()),
-      apis: (data.apis || []).map((api) => api.info.get()),
+      apis: (data.apis || []).map(portofolioRouteInfo),
       buildings: (data.buildings || []).map((building) => formatBuildingStructure(building)),
     };
   }

@@ -30,25 +30,18 @@ import { checkAndGetTokenInfo } from "../../security/authentication";
 import { _formatBuildingResponse, canAccess, formatUri, getBuildingsAuthorizedToProfile, proxyOptions, isTryingToDownloadSvf } from "./utils";
 import { Utils } from "../../utils/pam_v1_utils/utils";
 import axios from "axios";
-import { AuthError } from "../../security/AuthError";
+import { AuthError, OtherError } from "../../security/AuthError";
+import { publicBuildingInfo } from "../../utils/buildingUtils";
 import { APIException } from "../../utils/pam_v1_utils/api_exception";
 import * as bodyParser from "body-parser";
 import { defaultBody } from "../../utils/expressMiddlewares";
 import atob from "atob";
-
-interface IApiData {
-	url: string;
-	clientId: string;
-	secretId: string;
-	token?: string;
-}
 
 export default function configureProxy(app: express.Express, useV1: boolean = false) {
 
 	if (useV1) _useV1Routes(app);
 
 
-	let apiData: IApiData = { url: "", clientId: "", secretId: "", token: "" };
 
 	const uri = !useV1 ? BOS_BASE_URI_V2 : `(${BOS_BASE_URI_V1}|${BOS_BASE_URI_V1_2})`;
 
@@ -64,17 +57,12 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 			//////////////////////////////////////////////
 
 			const building = await BuildingService.getInstance().getBuildingById(building_id);
-			if (!building) return new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+			if (!building) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 
-			// apiData.token = building.info.tokenToUse?.get() || "";
 			const url = building.info.apiUrl.get();
 			const token = building.info.tokenToUse?.get() || "";
 
-			apiData.url = url;
-
 			(req as any)._bosTargetUrl = url;
-
-			if (token && token.trim().length > 0) (req as any)._tokenToUse = `Bearer ${token}`;
 
 			//////////////////////////////////////////////
 			//   Condition to skip .svf file downloading
@@ -86,8 +74,12 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 			const isAppProfile = TokenService.getInstance().isAppToken(tokenInfo);
 			const profileId = tokenInfo.profile.appProfileBosConfigId || tokenInfo.profile.userProfileBosConfigId || tokenInfo.profile.profileId;
 			// if (tokenInfo.userInfo?.type != USER_TYPES.ADMIN) {
-			const access = await canAccess(building_id, { method: req.method, route: (<any>req).endpoint }, profileId, isAppProfile);
+			const access = await canAccess(building_id, profileId, isAppProfile);
 			if (!access) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+
+			(req as any)._isApp = isAppProfile;
+			// an application keeps its own token: the building checks what it may call
+			if (!isAppProfile && token.trim().length > 0) (req as any)._tokenToUse = `Bearer ${token}`;
 			// }
 
 			//////////////////////////////////////////////
@@ -95,13 +87,12 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 			//////////////////////////////////////////////
 			const reqWithOutApi = (<any>req).endpoint.replace("/api/v1", "");
 			if (reqWithOutApi === "/" || reqWithOutApi.length == 0) {
-				let data = building.info.get();
+				let data = publicBuildingInfo(building.info.get());
 				if (useV1) data = Utils.getReturnObj(null, _formatBuildingResponse(data), req.method, "READ");
 
 				return res.status(HTTP_CODES.OK).send(data);
 			}
 
-			// apiData.url = building.info.apiUrl.get();
 			next();
 		} catch (error) {
 			if (useV1) {
@@ -109,10 +100,15 @@ export default function configureProxy(app: express.Express, useV1: boolean = fa
 				const err = Utils.getErrObj(apiExc, "");
 				return res.status(Number.isInteger(err.code) ? err.code : HTTP_CODES.INTERNAL_ERROR).send(err.msg);
 			}
-			return res.status(HTTP_CODES.UNAUTHORIZED).send(error.message);
+			return res.status(refusalCode(error)).send(error.message);
 		}
-	}, proxy((req: any) => apiData.url, proxyOptions(useV1)));
+	}, proxy((req: any) => req._bosTargetUrl, proxyOptions(useV1)));
 
+}
+
+/** a refusal is a 401, unless the token could not be checked (Auth does not answer) */
+function refusalCode(error: any): number {
+	return error instanceof OtherError ? error.code : HTTP_CODES.UNAUTHORIZED;
 }
 
 function _useV1Routes(app: express.Application) {
@@ -134,10 +130,11 @@ function _useV1Routes(app: express.Application) {
 			const data = Utils.getReturnObj(null, buildings, "READ");
 			return res.send(data);
 		} catch (error) {
-			return res.status(HTTP_CODES.UNAUTHORIZED).send({
-				statusCode: HTTP_CODES.UNAUTHORIZED,
-				status: HTTP_CODES.UNAUTHORIZED,
-				code: HTTP_CODES.UNAUTHORIZED,
+			const code = refusalCode(error);
+			return res.status(code).send({
+				statusCode: code,
+				status: code,
+				code,
 				message: error.message,
 			});
 		}
@@ -160,6 +157,8 @@ function _useV1Routes(app: express.Application) {
 
 			return res.status(code).send(formatResponse(data, credential));
 		} catch (error) {
+			if (error instanceof OtherError) return res.status(error.code).send({ code: error.code, message: error.message, description: error.message });
+
 			const status = error.code || HTTP_CODES.UNAUTHORIZED;
 			res.status(Number.isInteger(status) ? status : HTTP_CODES.INTERNAL_ERROR).send({
 				code: error.code || HTTP_CODES.UNAUTHORIZED,

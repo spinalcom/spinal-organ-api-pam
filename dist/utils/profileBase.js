@@ -21,14 +21,13 @@ class ProfileBase {
         if (authorizationDataFormatted.length === 0)
             throw new AuthError_1.AuthError("At least one portofolio must be authorized in the profile", constant_1.HTTP_CODES.BAD_REQUEST);
         const profileNode = await (0, profileUtils_1._createProfileNode)(profileData);
-        const promises = [];
+        // one after the other: at the same time, each would create the tree of authorizations of the profile
+        const itemsAuthorized = [];
         for (const portofolio of authorizationDataFormatted) {
-            promises.push(this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
+            itemsAuthorized.push(await this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
         }
-        return Promise.all(promises).then(async (itemsAuthorized) => {
-            await this.context.addChildInContext(profileNode, this.relationName, constant_1.PTR_LST_TYPE, this.context);
-            return { node: profileNode, authorized: itemsAuthorized };
-        });
+        await this.context.addChildInContext(profileNode, this.relationName, constant_1.PTR_LST_TYPE, this.context);
+        return { node: profileNode, authorized: itemsAuthorized };
     }
     /**
      * Retrieves the profile node associated with the given profile ID.
@@ -70,14 +69,12 @@ class ProfileBase {
             (0, profileUtils_1._renameProfile)(profileNode, newData.name);
         }
         const newAuthorizationFormatted = (0, profileUtils_1.formatAndMergePortofolioAuthorization)(newData.authorize, isCompatibleWithBosC);
-        const promises = [];
+        // one after the other: a portfolio left empty is removed, it must not be while a building is being added to it
         for (const portofolio of newAuthorizationFormatted) {
-            promises.push(this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
-            promises.push(this.unauthorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC));
+            await this.authorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC);
+            await this.unauthorizeProfileToAccessPortofolio(profileNode, portofolio, isCompatibleWithBosC);
         }
-        return Promise.all(promises).then(() => {
-            return this.getProfileWithAuthorizedPortofolio(profileNode);
-        });
+        return this.getProfileWithAuthorizedPortofolio(profileNode);
     }
     /**
      * Retrieves all application profile nodes and their associated authorization structures.
@@ -331,8 +328,11 @@ class ProfileBase {
         const profileNode = profile instanceof spinal_model_graph_1.SpinalNode ? profile : await (0, profileUtils_1._getProfileNode)(profile, this.context);
         if (!(profileNode instanceof spinal_model_graph_1.SpinalNode))
             return;
-        const promises = BosId.map(id => authorization_service_1.authorizationInstance.unauthorizeProfileToAccessBos(profileNode, portofolioId, id));
-        return Promise.all(promises);
+        // one after the other: the last one removes the portfolio left empty, at the same time they would all remove it
+        const results = [];
+        for (const id of BosId)
+            results.push(await authorization_service_1.authorizationInstance.unauthorizeProfileToAccessBos(profileNode, portofolioId, id));
+        return results;
     }
     /**
      * Authorizes a profile to access specific applications within one or more BOS (Building Operating System) nodes.
@@ -546,7 +546,7 @@ class ProfileBase {
         await this.unauthorizeProfileToAccessPortofolioApp(profile, { portofolioId: portofolioAuth.portofolioId, unauthorizeAppsIds: portofolioAuth.unauthorizeAppsIds || [] }, isCompatibleWithBosC);
         let buildingProm = [];
         if (isCompatibleWithBosC)
-            buildingProm = portofolioAuth.unauthorizeBuildingIds?.map(bosId => this.unauthorizeProfileToAccessBos(profile, portofolioAuth.portofolioId, bosId));
+            buildingProm = [this.unauthorizeProfileToAccessBos(profile, portofolioAuth.portofolioId, portofolioAuth.unauthorizeBuildingIds || [])];
         else
             buildingProm = portofolioAuth.building.map(bos => this._unauthorizeIBosAuth(profile, bos, portofolioAuth.portofolioId, isCompatibleWithBosC));
         await Promise.all(buildingProm);

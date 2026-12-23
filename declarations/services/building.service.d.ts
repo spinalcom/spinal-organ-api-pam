@@ -1,5 +1,5 @@
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
-import { IEditBuilding, IBuildingCreation, IBuildingDetails } from "../interfaces";
+import { IEditBuilding, IBuildingConnection, IBuildingConnectionTest, IBuildingCreation, IBuildingDetails, IFoundBuilding } from "../interfaces";
 export declare class BuildingService {
     private static instance;
     context: SpinalContext;
@@ -7,8 +7,10 @@ export declare class BuildingService {
     static getInstance(): BuildingService;
     init(graph: SpinalGraph): Promise<SpinalContext>;
     /**
-     * Creates a new building node with the provided building information, including geolocation coord, applications, and APIs.
-     * If the location is not specified, it attempts to retrieve the geographical position based on the address.
+     * Creates a new building node from the URL of its API (the rest is read from auth and bos_config), or from
+     * the provided building information when it comes with a token, including geolocation coord, applications, and APIs.
+     * If the location is not specified, it attempts to retrieve the geographical position based on the address;
+     * the building is created without position when the address is not found.
      * Links the specified applications and APIs to the newly created building node, and adds the node to the context.
      *
      * @param buildingInfo - The information required to create the building, including address, location, appIds, and apiIds.
@@ -83,6 +85,26 @@ export declare class BuildingService {
      * @memberof BuildingService
      */
     updateBuilding(buildingId: string, buildingNewData: IEditBuilding): Promise<IBuildingDetails>;
+    /**
+     * Reads the API of a building as PAM would, to check its URL and token before saving them:
+     * with the token when there is one, else through auth.
+     * The token already stored for the building is only used with the URL it was stored for.
+     */
+    testConnection({ apiUrl, tokenToUse, buildingId }: IBuildingConnectionTest): Promise<IBuildingConnection>;
+    /**
+     * Checks a building before it is added: it must be in auth, which signs the one-minute token
+     * used to read its information from its bos_config. Nothing is created.
+     */
+    findBuilding(apiUrl: string): Promise<IFoundBuilding>;
+    /** The bos_config of auth whose API has this URL. */
+    private _findInAuth;
+    /** What auth and bos_config know of the building at this URL; refused when PAM could not read it afterwards. */
+    private _findBuilding;
+    /** How PAM reads an edited building: a new token, or auth when the API changes or when auth can replace the stored token. */
+    private _getNewAccess;
+    /** Looks again for the buildings whose address was not found when they were saved. */
+    locateMissingBuildings(): Promise<void>;
+    private _getBuildingsInfo;
     /**
      * Retrieves the structure of a building, including its applications and APIs.
      *

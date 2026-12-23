@@ -29,6 +29,8 @@ import { IAppCredential, IApplicationToken, IOAuth2Credential, IPamCredential } 
 import { AuthentificationService } from './authentification.service'
 import { AuthError } from "../security/AuthError";
 import { TokenService } from "./token.service";
+import { logRequestError } from "../utils/logRequestError";
+import { AUTH_TIMEOUT, throwIfAuthDoesNotAnswer } from "../utils/authAnswer";
 
 
 /**
@@ -79,7 +81,7 @@ export class AppListService {
 
         const authPlatformInfo = await this._getAuthPlateformInfo();
         const url = `${authPlatformInfo.urlAdmin}/applications/login`;
-        return axios.post(url, application).then(async (result) => {
+        return axios.post(url, application, { timeout: AUTH_TIMEOUT }).then(async (result) => {
             const data = result.data;
             data.profile = await this._getProfileInfoInAuth(data.token, authPlatformInfo);
             data.userInfo = await this._getApplicationInfoInAuth(data.applicationId, authPlatformInfo, data.token);
@@ -95,7 +97,8 @@ export class AppListService {
                 data
             }
         }).catch(err => {
-            console.error(err)
+            throwIfAuthDoesNotAnswer(err);
+            logRequestError("Application login refused by Auth", err);
             return {
                 code: HTTP_CODES.UNAUTHORIZED,
                 data: "bad credential"
@@ -173,7 +176,7 @@ export class AppListService {
         return axios.get(`${adminCredential.urlAdmin}/applications/${applicationId}`, config).then((result) => {
             return result.data;
         }).catch((err) => {
-            console.error(err);
+            logRequestError("Could not get the application from Auth", err);
         })
     }
 

@@ -54,6 +54,7 @@ const spinal_core_connectorjs_type_1 = require("spinal-core-connectorjs_type");
 const constant_1 = require("../constant");
 const services_1 = require("../services");
 const axios_1 = __importDefault(require("axios"));
+const logRequestError_1 = require("./logRequestError");
 function checkIfUserExists(userName, context) {
     return context.getChildrenInContext().then(users => {
         return users.some(user => user.info.userName?.get() === userName);
@@ -118,7 +119,7 @@ function getUserInfo(userId, adminCredential, userToken) {
     return axios_1.default.get(`${adminCredential.urlAdmin}/users/${userId}`, config).then((result) => {
         return result.data;
     }).catch((err) => {
-        console.error(err);
+        (0, logRequestError_1.logRequestError)("Could not get the user from Auth", err);
     });
 }
 function getUserInfoByToken(adminCredential, userToken) {
@@ -126,7 +127,7 @@ function getUserInfoByToken(adminCredential, userToken) {
     return axios_1.default.post(`${adminCredential.urlAdmin}/users/userInfo`, data).then((result) => {
         return result.data;
     }).catch((err) => {
-        console.error(err);
+        (0, logRequestError_1.logRequestError)("Could not get the user from Auth", err);
     });
 }
 async function getPamCredentials() {

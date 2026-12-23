@@ -21,6 +21,11 @@ export declare class APIController extends Controller {
     uploadPortofolioSwaggerFile(req: express.Request, file: any): Promise<IApiRoute[] | {
         message: string;
     }>;
+    importPortofolioSwaggerFromUrl(req: express.Request, data: {
+        url: string;
+    }): Promise<IApiRoute[] | {
+        message: string;
+    }>;
     createBosApiRoute(req: express.Request, data: IApiRoute): Promise<IApiRoute | {
         message: string;
     }>;
@@ -39,6 +44,9 @@ export declare class APIController extends Controller {
     uploadBosSwaggerFile(req: express.Request, file: any): Promise<IApiRoute[] | {
         message: string;
     }>;
+    importBosSwaggerFromUrl(req: express.Request, data: {
+        url: string;
+    }): Promise<IApiRoute[] | {
+        message: string;
+    }>;
 }
-declare const _default: APIController;
-export default _default;

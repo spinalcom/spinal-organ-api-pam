@@ -66,9 +66,9 @@ const constant_1 = require("../constant");
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const token_service_1 = require("./token.service");
-const authorization_service_1 = require("./authorization.service");
 const userListUtils_1 = require("../utils/userListUtils");
 const authorizationUtils_1 = require("../utils/authorizationUtils");
+const logRequestError_1 = require("../utils/logRequestError");
 /** failed admin logins by user name: ADMIN_LOGIN_MAX_ATTEMPTS failures lock it for ADMIN_LOGIN_LOCKOUT_MS */
 const adminLoginFailures = new Map();
 function positiveEnvNumber(name, fallback) {
@@ -147,6 +147,19 @@ class UserListService {
         const users = await this.context.getChildren([constant_1.CONTEXT_TO_ADMIN_USER_RELATION, constant_1.CONTEXT_TO_USER_RELATION_NAME]);
         return users.find(el => el.info.userName?.get() === usernameOrId || el.info.userId?.get() === usernameOrId);
     }
+    /**
+     * Returns the user's node, creating it the first time for a user of the auth platform: PAM only
+     * creates the nodes of its admins, so a platform user has none until it stores a favorite app.
+     * @param userName - The user's name, as the session token gives it.
+     */
+    async getOrCreateUser(userName) {
+        const user = await this.getUser(userName);
+        if (user)
+            return user;
+        const userNode = new spinal_env_viewer_graph_service_1.SpinalNode(userName, constant_1.USER_TYPES.USER);
+        userNode.info.add_attr({ userName, userType: constant_1.USER_TYPES.USER });
+        return this.context.addChildInContext(userNode, constant_1.CONTEXT_TO_USER_RELATION_NAME, constant_1.PTR_LST_TYPE, this.context);
+    }
     ///////////////////////////////////////////////
     //              Favorite Apps                //
     ///////////////////////////////////////////////
@@ -161,7 +174,9 @@ class UserListService {
      * @returns A promise resolving to an array of SpinalNode objects representing the added favorite apps.
      */
     async addAppToUserFavorite(userId, userProfileId, appIds, portofolioId, buildingId) {
-        const user = await this.getUser(userId);
+        if (!userId)
+            throw { code: constant_1.HTTP_CODES.UNAUTHORIZED, message: "unknown user" };
+        const user = await this.getOrCreateUser(userId);
         if (!Array.isArray(appIds))
             appIds = [appIds];
         const authorizedAppsObj = await (0, userListUtils_1.getAuthorizedAppsAsObj)(userProfileId, portofolioId, buildingId);
@@ -173,7 +188,7 @@ class UserListService {
             const app = authorizedAppsObj[appId];
             if (!app || favoriteAppsObj[appId])
                 continue;
-            const reference = await authorization_service_1.authorizationInstance._createNodeReference(app);
+            const reference = await (0, authorizationUtils_1.createNodeReference)(app);
             reference.info.add_attr({ appId, portofolioId });
             if (buildingId)
                 reference.info.add_attr({ buildingId });
@@ -207,6 +222,8 @@ class UserListService {
         if (!Array.isArray(appIds))
             appIds = [appIds];
         const user = await this.getUser(userId);
+        if (!user)
+            return []; // a user without a node has no favorite app
         const favoriteApps = await user.getChildren(constant_1.USER_TO_FAVORITE_APP_RELATION);
         const favoriteAppObj = (0, userListUtils_1._convertListToObj)(favoriteApps, "appId");
         const promises = [];
@@ -334,7 +351,7 @@ class UserListService {
                 data
             };
         }).catch(err => {
-            console.error(err);
+            (0, logRequestError_1.logRequestError)("User login refused by Auth", err);
             return {
                 code: constant_1.HTTP_CODES.UNAUTHORIZED,
                 data: "bad credential"

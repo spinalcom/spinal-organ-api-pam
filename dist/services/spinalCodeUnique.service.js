@@ -10,6 +10,7 @@ const AuthError_1 = require("../security/AuthError");
 const authentification_service_1 = require("./authentification.service");
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
 const token_service_1 = require("./token.service");
+const logRequestError_1 = require("../utils/logRequestError");
 class SpinalCodeUniqueService {
     constructor() { }
     static getInstance() {
@@ -67,7 +68,7 @@ class SpinalCodeUniqueService {
         return axios_1.default.get(`${adminCredential.urlAdmin}/codes/getcode/${code}`, config).then((result) => {
             return result.data;
         }).catch((err) => {
-            console.error(err);
+            (0, logRequestError_1.logRequestError)("Could not get the code from Auth", err);
         });
     }
     async _addUserToContext(info, element) {

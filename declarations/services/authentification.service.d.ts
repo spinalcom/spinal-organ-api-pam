@@ -1,4 +1,4 @@
-import { IAdminCredential, IAppCredential, IApplicationToken, IBuilding, IOAuth2Credential, IPamCredential, IUserCredential, IUserToken } from "../interfaces";
+import { IAdminCredential, IAppCredential, IApplicationToken, IOAuth2Credential, IPamCredential, IUserCredential, IUserToken } from "../interfaces";
 import { SpinalGraph } from "spinal-env-viewer-graph-service";
 export declare class AuthentificationService {
     private static instance;
@@ -8,7 +8,6 @@ export declare class AuthentificationService {
     private constructor();
     static getInstance(): AuthentificationService;
     init(graph: SpinalGraph): Promise<void>;
-    createRedirectLinkToBosConfig(buildIngInfo: IBuilding, token: string): Promise<string>;
     consumeCodeUnique(code: string): Promise<any>;
     authenticate(info: IUserCredential | IAppCredential | IOAuth2Credential): Promise<{
         code: number;

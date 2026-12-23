@@ -30,12 +30,15 @@ import launchExpressServer from "./express";
 import ConfigFile from "spinal-lib-organ-monitoring";
 import { initializeDatabase } from "./utils/initializeDatabase";
 import { CONFIG_DEFAULT_DIRECTORY_PATH, CONFIG_DEFAULT_NAME } from "./constant";
-import { DigitalTwinService } from "./services";
+import { BuildingService, DigitalTwinService } from "./services";
 import { createDefaultAdminApps } from "./adminApps";
 import { createDefaultBuildingApps } from "./buildingApps";
 import { provisionPamTokenSecret } from "./security/pamKeys";
+import { keepRunningAfterRejections } from "./utils/keepRunning";
 
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+
+keepRunningAfterRejections();
 
 const organType = "PAM_API"; // The type of the organ, can be changed if needed
 const protocol = process.env.HUB_PROTOCOL;
@@ -72,6 +75,9 @@ provisionPamTokenSecret(path.resolve(__dirname, "../.env"))
 		// console.log(`Default building apps initialized successfully (${buildingApps.length} created).`);
 
 		await launchExpressServer(express_server_port, express_server_protocol); // launch express server
+
+		// not awaited: the API does not wait for the address services
+		BuildingService.getInstance().locateMissingBuildings().catch((error) => console.warn("Could not locate the buildings without position:", error?.message));
 
 		await ConfigFile.init(hubSession, process.env.ORGAN_NAME, organType, hubHost, hubPort); // initialize connector in monitoring plateform
 	})

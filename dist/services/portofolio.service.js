@@ -34,6 +34,7 @@ const adminProfile_service_1 = require("./adminProfile.service");
 const authorizationUtils_1 = require("../utils/authorizationUtils");
 const buildingUtils_1 = require("../utils/buildingUtils");
 const profileUtils_1 = require("../utils/profileUtils");
+const adminRoutes_1 = require("../utils/adminRoutes");
 const adminProfileInstance = adminProfile_service_1.AdminProfileService.getInstance();
 class PortofolioService {
     constructor() { }
@@ -518,7 +519,7 @@ class PortofolioService {
         return {
             ...data.node.info.get(),
             apps: (data.apps || []).map((app) => app.info.get()),
-            apis: (data.apis || []).map((api) => api.info.get()),
+            apis: (data.apis || []).map(adminRoutes_1.portofolioRouteInfo),
             buildings: (data.buildings || []).map((building) => (0, buildingUtils_1.formatBuildingStructure)(building)),
         };
     }

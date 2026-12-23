@@ -5,6 +5,7 @@ import { AuthentificationService } from "./authentification.service";
 import { IPamCredential } from "../interfaces";
 import { SpinalContext, SpinalGraph, SpinalGraphService, SpinalNode } from "spinal-env-viewer-graph-service";
 import { TokenService } from "./token.service";
+import { logRequestError } from "../utils/logRequestError";
 
 
 export class SpinalCodeUniqueService {
@@ -81,7 +82,7 @@ export class SpinalCodeUniqueService {
         return axios.get(`${adminCredential.urlAdmin}/codes/getcode/${code}`, config).then((result) => {
             return result.data;
         }).catch((err) => {
-            console.error(err);
+            logRequestError("Could not get the code from Auth", err);
         })
     }
 

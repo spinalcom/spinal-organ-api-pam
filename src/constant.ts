@@ -194,6 +194,7 @@ export enum HTTP_CODES {
   UNAUTHORIZED = 401,
   FORBIDDEN = 403,
   NOT_FOUND = 404,
+  CONFLICT = 409,
   GONE = 410,
   TOO_MANY_REQUESTS = 429,
   INTERNAL_ERROR = 500,
@@ -205,6 +206,9 @@ export enum SECURITY_MESSAGES {
   INVALID_TOKEN = 'Invalid or expired token !',
   UNAUTHORIZED = 'Unauthorized',
   NO_PROFILE_FOUND = 'No Profile found for this token',
+  AUTH_NO_ANSWER = 'The authentication platform does not answer',
+  BUILDING_NO_ANSWER = 'The building does not answer',
+  UNKNOWN_IN_BUILDING = 'The building does not know this application: give it a profile on the platform of the building, in Auth',
 }
 
 export enum SECURITY_NAME {

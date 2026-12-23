@@ -70,6 +70,8 @@ const cron = __importStar(require("node-cron"));
 const authentification_service_1 = require("./authentification.service");
 const axios_1 = __importDefault(require("axios"));
 const appConnectedList_service_1 = require("./appConnectedList.service");
+const AuthError_1 = require("../security/AuthError");
+const authAnswer_1 = require("../utils/authAnswer");
 class TokenService {
     constructor() { }
     static getInstance() {
@@ -278,11 +280,17 @@ class TokenService {
      */
     async verifyTokenInAuthPlatform(token, actor) {
         const authAdmin = await authentification_service_1.AuthentificationService.getInstance().getPamCredentials();
-        return axios_1.default.post(`${authAdmin.urlAdmin}/tokens/verifyToken`, { tokenParam: token, platformId: authAdmin.idPlateform, actor }).then(async (result) => {
+        return axios_1.default.post(`${authAdmin.urlAdmin}/tokens/verifyToken`, { tokenParam: token, platformId: authAdmin.idPlateform, actor }, { timeout: authAnswer_1.AUTH_TIMEOUT }).then(async (result) => {
             let data = result.data;
             if (data.applicationId)
                 data.userInfo = await appConnectedList_service_1.AppListService.getInstance()._getApplicationInfoInAuth(data.applicationId, authAdmin, data.token);
             return data;
+        }).catch((error) => {
+            (0, authAnswer_1.throwIfAuthDoesNotAnswer)(error);
+            if (!error?.response)
+                throw error;
+            const hasNoProfile = error.response.status === constant_1.HTTP_CODES.FORBIDDEN;
+            throw new AuthError_1.AuthError(hasNoProfile ? constant_1.SECURITY_MESSAGES.NO_PROFILE_FOUND : constant_1.SECURITY_MESSAGES.INVALID_TOKEN);
         });
     }
     /**
@@ -311,7 +319,10 @@ class TokenService {
      * @memberof TokenService
      */
     isAppToken(tokenInfo) {
-        return tokenInfo && tokenInfo.profile.hasOwnProperty("appProfileBosConfigId");
+        const profile = tokenInfo?.profile || {};
+        if (profile.profileId || profile.userProfileBosConfigId)
+            return false; // the code of a user also has an applicationId
+        return Boolean(tokenInfo?.applicationId || profile.hasOwnProperty("appProfileBosConfigId"));
     }
     /**
      * Check if the token is an user token.

@@ -3,72 +3,78 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getBuildingGeoPosition = getBuildingGeoPosition;
+exports.publicBuildingInfo = publicBuildingInfo;
 exports.createBuildingNode = createBuildingNode;
 exports.formatBuildingNode = formatBuildingNode;
 exports.getBuildingDetail = getBuildingDetail;
+exports.getBuildingDetailsByAPI = getBuildingDetailsByAPI;
 exports.formatBuildingStructure = formatBuildingStructure;
-exports.validateBuildingInfo = validateBuildingInfo;
+exports.pickBuildingFields = pickBuildingFields;
+exports.parseHttpUrl = parseHttpUrl;
+exports.isSameUrl = isSameUrl;
+exports.assertHttpUrl = assertHttpUrl;
+exports.isUrlOfApi = isUrlOfApi;
+exports.assertNotUsed = assertNotUsed;
+exports.assertBuildingInfo = assertBuildingInfo;
+exports.toBuildingConnection = toBuildingConnection;
 const axios_1 = __importDefault(require("axios"));
 const constant_1 = require("../constant");
-const node_open_geocoder_1 = __importDefault(require("node-open-geocoder"));
+const AuthError_1 = require("../security/AuthError");
+const buildingReader_service_1 = require("../services/buildingReader.service");
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
-async function getBuildingGeoPosition(buildingAddress) {
-    if (!buildingAddress)
-        return;
-    return getLatLngViaAddress(buildingAddress);
+const BUILDING_API_TIMEOUT = 10000; // a building that does not answer must not hold the request
+/**
+ * The information of a building without the secrets PAM uses to call its API:
+ * they never leave PAM, not even for the administrators.
+ */
+function publicBuildingInfo(buildingInfo) {
+    // detail: copy of the live values that older versions stored at creation, never updated
+    const { tokenToUse, clientSecret, detail, ...publicInfo } = buildingInfo;
+    return publicInfo;
 }
 async function createBuildingNode(buildingInfo) {
-    const { appIds, apiIds, ...buildingNodeInfo } = buildingInfo; // Exclude appIds and apiIds from the node creation info
-    buildingNodeInfo.apiUrl = buildingNodeInfo.apiUrl.replace(/\/$/, el => ""); // Remove trailing slash from apiUrl
+    const { authPlatformId, location } = buildingInfo;
+    const buildingNodeInfo = { ...pickBuildingFields(buildingInfo), authPlatformId, location };
     buildingNodeInfo.type = constant_1.BUILDING_TYPE;
-    buildingNodeInfo.detail = await getBuildingDetailsByAPI(buildingNodeInfo.apiUrl, buildingInfo.tokenToUse);
     const nodeId = spinal_env_viewer_graph_service_1.SpinalGraphService.createNode(buildingNodeInfo, undefined);
     return spinal_env_viewer_graph_service_1.SpinalGraphService.getRealNode(nodeId);
-}
-function getLatLngViaAddress(address) {
-    return new Promise((resolve, reject) => {
-        (0, node_open_geocoder_1.default)().geocode(address).end((err, res) => {
-            if (err)
-                return reject(err);
-            if (res.length === 0)
-                return reject(new Error("Address not found"));
-            resolve({
-                lat: res[0].lat,
-                lng: res[0].lon
-            });
-        });
-    });
 }
 async function formatBuildingNode(buildingNode) {
     const buildingInfo = buildingNode.info.get();
     const buildingDetail = await getBuildingDetail(buildingInfo);
-    return Object.assign({}, buildingInfo, { detail: buildingDetail });
+    return Object.assign({}, publicBuildingInfo(buildingInfo), { detail: buildingDetail });
 }
 async function getBuildingDetail(buildingInfo) {
-    // if (buildingInfo.details) return buildingInfo.details;
+    if (buildingInfo.authPlatformId) {
+        const { address, portalUrls, ...detail } = await buildingReader_service_1.BuildingReaderService.getInstance().readBuilding(buildingInfo.authPlatformId);
+        return detail;
+    }
     return getBuildingDetailsByAPI(buildingInfo.apiUrl, buildingInfo.tokenToUse);
 }
 async function getBuildingDetailsByAPI(batimenApiUrl, tokenToUse) {
-    const detail = await _getBuildingTypeCount(batimenApiUrl, tokenToUse);
-    detail.area = await _getBuildingArea(batimenApiUrl, tokenToUse);
-    return detail;
+    const [detail, area] = await Promise.all([
+        _getBuildingTypeCount(batimenApiUrl, tokenToUse),
+        _getBuildingArea(batimenApiUrl, tokenToUse)
+    ]);
+    return { ...detail, area };
 }
 function _getBuildingTypeCount(batimentUrl, tokenToUse) {
     // return axios.get(`${batimentUrl}/api/v1/geographicContext/tree`)
-    return axios_1.default.get(`${batimentUrl}/api/v1/floor/list`, { headers: { 'Authorization': tokenToUse ? `Bearer ${tokenToUse}` : '' } })
+    return axios_1.default.get(`${batimentUrl}/api/v1/floor/list`, { timeout: BUILDING_API_TIMEOUT, headers: { 'Authorization': tokenToUse ? `Bearer ${tokenToUse}` : '' } })
         .then(res => _getBuildingItemsOccurance(res.data))
-        .catch(error => ({}));
+        .catch(error => ([401, 403].includes(error?.response?.status) ? { accessDenied: true } : {}));
 }
 function _getBuildingArea(batimentUrl, tokenToUse) {
     return axios_1.default
-        .get(`${batimentUrl}/api/v1/building/read`, { headers: { 'Authorization': tokenToUse ? `Bearer ${tokenToUse}` : '' } })
-        .then((response) => response.data.area)
+        .get(`${batimentUrl}/api/v1/building/read`, { timeout: BUILDING_API_TIMEOUT, headers: { 'Authorization': tokenToUse ? `Bearer ${tokenToUse}` : '' } })
+        .then((response) => Number(response.data?.area) || 0)
         .catch((err) => 0);
 }
 function _getBuildingItemsOccurance(buildingItems) {
+    if (!Array.isArray(buildingItems))
+        return {}; // not a building API (an html page for example)
     const obj = {
-        "geographicFloor": buildingItems.length || 0,
+        "geographicFloor": buildingItems.length,
     };
     // function countItemOccurance(item: any) {
     //     if (!item) return;
@@ -92,16 +98,72 @@ async function _findChildInContext(startNode, nodeIdOrName, context) {
 function formatBuildingStructure(building) {
     const buildingDetails = building.node.info.get();
     return {
-        ...(buildingDetails),
+        ...publicBuildingInfo(buildingDetails),
+        hasToken: Boolean(buildingDetails.tokenToUse),
         apps: building.apps.map(el => el.info.get()),
         apis: building.apis.map(el => el.info.get())
     };
 }
-function validateBuildingInfo(buildingInfo) {
-    if (!buildingInfo.name)
-        return { isValid: false, message: "The name is required" };
-    if (!buildingInfo.address)
-        return { isValid: false, message: "The address is required" };
-    return { isValid: true };
+/** what a client may write on a building: the rest (id, type, location, authPlatformId) is set by PAM */
+const EDITABLE_FIELDS = ["name", "aliasName", "bosUrl", "apiUrl", "clientId", "clientSecret", "address", "description", "tokenToUse", "cpProfileName"];
+const URL_FIELDS = ["bosUrl", "apiUrl"];
+/** the editable fields present in the data, trimmed, the URLs without their final slash */
+function pickBuildingFields(data) {
+    const fields = {};
+    for (const key of EDITABLE_FIELDS) {
+        if (data[key] === undefined || data[key] === null)
+            continue;
+        const value = typeof data[key] === "string" ? data[key].trim() : data[key];
+        fields[key] = URL_FIELDS.includes(key) ? String(value).replace(/\/+$/, "") : value;
+    }
+    return fields;
+}
+/** the URL in a comparable form (host in lower case, no final slash); undefined when it is not an http(s) URL */
+function parseHttpUrl(url) {
+    try {
+        const parsed = new URL(String(url || "").trim());
+        if (!["http:", "https:"].includes(parsed.protocol))
+            return undefined;
+        return parsed.href.replace(/\/+$/, "");
+    }
+    catch (error) {
+        return undefined;
+    }
+}
+function isSameUrl(first, second) {
+    const url = parseHttpUrl(first);
+    return url !== undefined && url === parseHttpUrl(second);
+}
+function assertHttpUrl(url, label) {
+    if (!parseHttpUrl(url))
+        throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_REQUEST, `${label} n'est pas une URL valide : elle doit commencer par http:// ou https://`);
+}
+/** the pasted URL is the one of the API, or of one of its pages (/api/v1, documentation) */
+function isUrlOfApi(url, apiUrl) {
+    const [pasted, api] = [parseHttpUrl(url), parseHttpUrl(apiUrl)];
+    return pasted !== undefined && api !== undefined && (pasted === api || pasted.startsWith(`${api}/`));
+}
+function assertNotUsed(apiUrl, otherBuildings) {
+    const duplicate = otherBuildings.find((other) => isSameUrl(other.apiUrl, apiUrl));
+    if (duplicate)
+        throw new AuthError_1.OtherError(constant_1.HTTP_CODES.CONFLICT, `Cette API est déjà utilisée par le bâtiment « ${duplicate.name} »`);
+}
+/** Refuses an incomplete building; unknown: the fields that nobody could find, which do not block the rest. */
+function assertBuildingInfo(building, unknown = []) {
+    const required = { name: "Le nom", address: "L'adresse", bosUrl: "L'URL du portail", apiUrl: "L'URL de l'API" };
+    for (const [key, label] of Object.entries(required)) {
+        if (!building[key] && !unknown.includes(key))
+            throw new AuthError_1.OtherError(constant_1.HTTP_CODES.BAD_REQUEST, `${label} est obligatoire`);
+    }
+    if (building.bosUrl)
+        assertHttpUrl(building.bosUrl, required.bosUrl);
+    assertHttpUrl(building.apiUrl, required.apiUrl);
+}
+function toBuildingConnection({ geographicFloor, area, accessDenied, deniedReason }) {
+    if (accessDenied)
+        return { status: "denied", ...(deniedReason && { reason: deniedReason }) };
+    if (geographicFloor === undefined)
+        return { status: "unreachable" };
+    return { status: "connected", floors: geographicFloor, area };
 }
 //# sourceMappingURL=buildingUtils.js.map

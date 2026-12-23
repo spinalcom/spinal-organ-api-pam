@@ -25,16 +25,20 @@
 import {
     BUILDING_CONTEXT_NAME, BUILDING_CONTEXT_TYPE,
     BUILDING_RELATION_NAME, PTR_LST_TYPE, APP_RELATION_NAME,
-    BUILDING_API_GROUP_TYPE, API_RELATION_NAME
+    BUILDING_API_GROUP_TYPE, API_RELATION_NAME, HTTP_CODES
 } from "../constant";
 
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
-import { IEditBuilding, IBuildingCreation, IBuildingDetails } from "../interfaces";
+import { IAvailableBuilding, IBuilding, IEditBuilding, IBuildingConnection, IBuildingConnectionTest, IBuildingCreation, IBuildingDetails, IBuildingReading, IFoundBuilding } from "../interfaces";
 
 import { PortofolioService } from "./portofolio.service";
 import { APIService, AppService } from ".";
 import { AdminProfileService } from "./adminProfile.service";
-import { createBuildingNode, getBuildingGeoPosition } from "../utils/buildingUtils";
+import { assertBuildingInfo, assertHttpUrl, assertNotUsed, createBuildingNode, getBuildingDetailsByAPI, isSameUrl, isUrlOfApi, pickBuildingFields, toBuildingConnection } from "../utils/buildingUtils";
+import { toPosition } from "../utils/position";
+import { OtherError } from "../security/AuthError";
+import { BuildingReaderService } from "./buildingReader.service";
+import { AddressService } from "./address.service";
 import { removeNodeReferences, removeRelationFromReference } from "../utils/authorizationUtils";
 
 
@@ -62,18 +66,31 @@ export class BuildingService {
     }
 
     /**
-     * Creates a new building node with the provided building information, including geolocation coord, applications, and APIs.
-     * If the location is not specified, it attempts to retrieve the geographical position based on the address.
+     * Creates a new building node from the URL of its API (the rest is read from auth and bos_config), or from
+     * the provided building information when it comes with a token, including geolocation coord, applications, and APIs.
+     * If the location is not specified, it attempts to retrieve the geographical position based on the address;
+     * the building is created without position when the address is not found.
      * Links the specified applications and APIs to the newly created building node, and adds the node to the context.
      *
      * @param buildingInfo - The information required to create the building, including address, location, appIds, and apiIds.
      * @returns A promise that resolves to the details of the created building, including the node, linked applications, and APIs.
      */
     public async createBuilding(buildingInfo: IBuildingCreation): Promise<IBuildingDetails> {
-        if (!buildingInfo.location || !buildingInfo.location.latlng) {
-            const coord = await getBuildingGeoPosition(buildingInfo.address);
-            buildingInfo.location = coord || {};
+        const given = pickBuildingFields(buildingInfo);
+        const others = await this._getBuildingsInfo();
+
+        if (given.tokenToUse) {
+            assertBuildingInfo(given);
+            assertNotUsed(given.apiUrl, others);
+            buildingInfo = { ...buildingInfo, ...given, authPlatformId: "" };
+        } else {
+            const { info: found } = await this._findBuilding(given.apiUrl, others);
+            const known = Object.fromEntries(Object.entries(given).filter(([key, value]) => value && key !== "apiUrl"));
+            buildingInfo = { ...buildingInfo, aliasName: "", description: "", ...found, ...known };
+            assertBuildingInfo(buildingInfo, ["address", "bosUrl"]);
         }
+
+        buildingInfo.location = toPosition(buildingInfo.location) || (await AddressService.getInstance().locate(buildingInfo.address));
 
         const appIds = Object.assign([], buildingInfo.appIds);
         const apiIds = Object.assign([], buildingInfo.apiIds);
@@ -195,34 +212,142 @@ export class BuildingService {
      */
     public async updateBuilding(buildingId: string, buildingNewData: IEditBuilding): Promise<IBuildingDetails> {
         const buildingNode = await this.getBuildingById(buildingId);
-        if (!buildingNode) throw new Error(`no Building found for ${buildingId}`);
+        if (!buildingNode) throw new OtherError(HTTP_CODES.NOT_FOUND, `no Building found for ${buildingId}`);
 
-        // link the new apps and apis
+        const current = buildingNode.info.get();
+        const given = pickBuildingFields(buildingNewData);
+
+        // everything that can refuse the edition comes before the first change
+        const unknown = ["address", "bosUrl"].filter((key) => !current[key]);
+        assertBuildingInfo({ ...current, ...given }, unknown);
+        const newInfo = { ...given, ...(await this._getNewAccess(given, current)) };
+        const updated = { ...current, ...newInfo };
+
+        const chosenPosition = toPosition(buildingNewData.location);
+        if (chosenPosition) newInfo.location = chosenPosition;
+        else if (updated.address !== current.address || !toPosition(current.location)) newInfo.location = await AddressService.getInstance().locate(updated.address);
+
+        for (const [key, value] of Object.entries(newInfo)) {
+            if (typeof buildingNode.info[key] === "undefined") buildingNode.info.add_attr({ [key]: value });
+            else buildingNode.info[key].set(value);
+        }
+
         await this._linkNewAppsAndApis(buildingNewData, buildingNode);
-        // unlink the unauthorized apps and apis
         await this._unlinkUnauthorizedAppsAndApis(buildingNewData, buildingNode);
-
-        const { appIds, apiIds, unauthorizeAppIds, unauthorizeApiIds, ...dataToUpdate } = buildingNewData; // Destructure to remove appIds and apiIds
-
-
-        if (buildingNewData.address !== buildingNode.info.address.get()) {
-            // If the address has changed, we need to update the location
-            buildingNewData.location = await getBuildingGeoPosition(buildingNewData.address);
-        }
-
-        // update buildingNode info
-        for (const key in buildingNewData) {
-            if (Object.prototype.hasOwnProperty.call(buildingNewData, key)) {
-                const newValue = buildingNewData[key];
-                if (typeof buildingNode.info[key] === "undefined") buildingNode.info.add_attr({ [key]: newValue });
-                else buildingNode.info[key].set(newValue);
-            }
-        }
 
         return this.getBuildingStructure(buildingNode);
     }
 
 
+
+    /**
+     * Reads the API of a building as PAM would, to check its URL and token before saving them:
+     * with the token when there is one, else through auth.
+     * The token already stored for the building is only used with the URL it was stored for.
+     */
+    public async testConnection({ apiUrl, tokenToUse, buildingId }: IBuildingConnectionTest): Promise<IBuildingConnection> {
+        const url = pickBuildingFields({ apiUrl }).apiUrl;
+        assertHttpUrl(url, "L'URL de l'API");
+
+        let token = tokenToUse?.trim();
+        if (!token && buildingId) {
+            const building = (await this.getBuildingById(buildingId))?.info.get();
+            if (building && isSameUrl(building.apiUrl, url)) token = building.tokenToUse;
+        }
+
+        if (token) return toBuildingConnection(await getBuildingDetailsByAPI(url, token));
+
+        const { id } = await this._findInAuth(url);
+        return toBuildingConnection(await BuildingReaderService.getInstance().readBuilding(id));
+    }
+
+    /**
+     * Checks a building before it is added: it must be in auth, which signs the one-minute token
+     * used to read its information from its bos_config. Nothing is created.
+     */
+    public async findBuilding(apiUrl: string): Promise<IFoundBuilding> {
+        const { info, reading } = await this._findBuilding(pickBuildingFields({ apiUrl }).apiUrl, await this._getBuildingsInfo());
+        const { name, address, bosUrl } = info;
+        return {
+            name, address, bosUrl, apiUrl: info.apiUrl,
+            floors: reading.geographicFloor,
+            area: reading.area,
+            indicatorProfiles: reading.indicators.map(({ profileName }) => profileName),
+        };
+    }
+
+    /** The bos_config of auth whose API has this URL. */
+    private async _findInAuth(apiUrl: string): Promise<IAvailableBuilding> {
+        if (!apiUrl) throw new OtherError(HTTP_CODES.BAD_REQUEST, "L'URL de l'API est obligatoire");
+        assertHttpUrl(apiUrl, "L'URL de l'API");
+
+        const matching = (await BuildingReaderService.getInstance().getAvailableBuildings()).filter((item) => isUrlOfApi(apiUrl, item.apiUrl));
+        // the most precise one: a server may host several bos_config under different paths
+        const found = matching.sort((a, b) => b.apiUrl.length - a.apiUrl.length)[0];
+        if (!found) throw new OtherError(HTTP_CODES.BAD_REQUEST, "Aucun bos_config connecté à la plateforme d'auth n'a cette URL : vérifiez-la, ou enregistrez d'abord ce bos_config dans l'auth");
+        return found;
+    }
+
+    /** What auth and bos_config know of the building at this URL; refused when PAM could not read it afterwards. */
+    private async _findBuilding(apiUrl: string, otherBuildings: IBuilding[]): Promise<{ info: Partial<IBuilding>; reading: IBuildingReading }> {
+        const found = await this._findInAuth(apiUrl);
+        assertNotUsed(found.apiUrl, otherBuildings);
+
+        const reading = await BuildingReaderService.getInstance().readBuilding(found.id);
+        const { status, reason } = toBuildingConnection(reading);
+        if (reason === "auth-link") throw new OtherError(HTTP_CODES.BAD_GATEWAY, `Le bos_config « ${found.name} » répond, mais il n'est pas relié à la plateforme d'auth ou n'arrive pas à la joindre : reliez-le depuis son administration`);
+        if (status === "denied") throw new OtherError(HTTP_CODES.BAD_GATEWAY, `Le bos_config « ${found.name} » refuse la demande de PAM : il n'est peut-être pas à jour`);
+        if (status === "unreachable") throw new OtherError(HTTP_CODES.BAD_GATEWAY, `Le bos_config « ${found.name} » ne répond pas : vérifiez qu'il est démarré`);
+
+        const info = {
+            name: found.name,
+            address: found.address || reading.address || "",
+            bosUrl: found.portalUrl || reading.portalUrls[0] || "",
+            apiUrl: found.apiUrl,
+            authPlatformId: found.id,
+            tokenToUse: "",
+        };
+        return { info, reading };
+    }
+
+    /** How PAM reads an edited building: a new token, or auth when the API changes or when auth can replace the stored token. */
+    private async _getNewAccess(given: Partial<IBuilding>, current: IBuilding): Promise<Partial<IBuilding>> {
+        const apiUrl = given.apiUrl || current.apiUrl;
+        const apiChanged = !isSameUrl(apiUrl, current.apiUrl);
+        const others = (await this._getBuildingsInfo()).filter(({ id }) => id !== current.id);
+        if (apiChanged) assertNotUsed(apiUrl, others);
+
+        if (given.tokenToUse) return { authPlatformId: "" };
+        if (!apiChanged && current.authPlatformId) return { tokenToUse: "" };
+
+        try {
+            const { name, address, bosUrl, ...access } = (await this._findBuilding(apiUrl, others)).info;
+            // another bos_config has another portal, unless the administrator gives it too
+            const portalKept = given.bosUrl && (!apiChanged || given.bosUrl !== current.bosUrl);
+            return { ...access, address: given.address || current.address || address, bosUrl: portalKept ? given.bosUrl : bosUrl || given.bosUrl || current.bosUrl };
+        } catch (error) {
+            if (apiChanged) throw error;
+            return {}; // auth does not know this building: it keeps its token
+        }
+    }
+
+    /** Looks again for the buildings whose address was not found when they were saved. */
+    public async locateMissingBuildings(): Promise<void> {
+        for (const { info } of await this.getAllBuildings()) {
+            const { address, location } = info.get();
+            if (!address || toPosition(location)) continue;
+
+            const position = toPosition(await AddressService.getInstance().locate(address));
+            if (!position || info.address.get() !== address || toPosition(info.location?.get())) continue; // edited meanwhile
+            if (info.location) info.location.set(position);
+            else info.add_attr({ location: position });
+        }
+    }
+
+    private async _getBuildingsInfo(): Promise<IBuilding[]> {
+        const buildings = await this.getAllBuildings();
+        return buildings.map((building) => building.info.get());
+    }
 
     /**
      * Retrieves the structure of a building, including its applications and APIs.

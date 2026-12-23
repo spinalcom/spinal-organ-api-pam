@@ -26,8 +26,8 @@ export declare class AuthController extends Controller {
         message: string;
     }>;
     updatePamTokenInAuthPlatform(req: express.Request): Promise<{
-        token: string;
         code: number;
+        message: string;
     } | {
         message: string;
     }>;
@@ -66,7 +66,7 @@ export declare class AuthController extends Controller {
         data: any;
         message?: undefined;
     } | {
-        code: HTTP_CODES;
+        code: number;
         message: string;
         data?: undefined;
     }>;

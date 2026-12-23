@@ -23,10 +23,10 @@
  */
 
 import { Route, Get, Post, Delete, Body, Controller, Tags, Put, Path, UploadedFile, Security, Request } from "tsoa";
-import { APIService, AppProfileService, BuildingService, PortofolioService, UserProfileService } from "../services";
+import { APIService, BuildingService, PortofolioService } from "../services";
 import { BUILDING_API_GROUP_TYPE, HTTP_CODES, PORTOFOLIO_API_GROUP_TYPE, SECURITY_MESSAGES, SECURITY_NAME } from "../constant";
 import { IApiRoute } from "../interfaces";
-import { checkAndGetTokenInfo, checkIfItIsAdmin, getProfileNode } from "../security/authentication";
+import { checkIfItIsAdmin, getProfileNode } from "../security/authentication";
 import { AuthError } from "../security/AuthError";
 
 import * as express from "express";
@@ -167,6 +167,24 @@ export class APIController extends Controller {
     }
 
 
+    @Security(SECURITY_NAME.bearerAuth)
+    @Post("/import_portofolio_apis_routes_from_url")
+    public async importPortofolioSwaggerFromUrl(@Request() req: express.Request, @Body() data: { url: string }): Promise<IApiRoute[] | { message: string }> {
+        try {
+            const isAdmin = await checkIfItIsAdmin(req);
+            if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+
+            const buffer = await apiService.fetchSwaggerFile(data?.url);
+            const apis = await PortofolioService.getInstance().uploadSwaggerFile(buffer);
+            this.setStatus(HTTP_CODES.OK);
+            return apis.map(el => el.info.get());
+        } catch (error) {
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+
+
     //////////////////////////////////////////
     //              BUILDING                //
     //////////////////////////////////////////
@@ -209,12 +227,7 @@ export class APIController extends Controller {
     @Get("/get_bos_api_route/{id}")
     public async getBosApiRouteById(@Request() req: express.Request, @Path() id: string): Promise<IApiRoute | { message: string }> {
         try {
-            const tokenInfo = await checkAndGetTokenInfo(req);
-            const profileId = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId;
-            const isApp = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId ? false : true;
-
-            const instance = isApp ? AppProfileService.getInstance() : UserProfileService.getInstance();
-            const profile = await instance.getProfileNode(profileId);
+            const profile = await getProfileNode(req);
 
             const node = await AuthorizationService.getInstance().profileHasAccessToNode(profile, id);
 
@@ -296,6 +309,20 @@ export class APIController extends Controller {
         }
     }
 
-}
+    @Security(SECURITY_NAME.bearerAuth)
+    @Post("/import_bos_apis_routes_from_url")
+    public async importBosSwaggerFromUrl(@Request() req: express.Request, @Body() data: { url: string }): Promise<IApiRoute[] | { message: string }> {
+        try {
+            const isAdmin = await checkIfItIsAdmin(req);
+            if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 
-export default new APIController();
+            const buffer = await apiService.fetchSwaggerFile(data?.url);
+            const apis = await BuildingService.getInstance().uploadSwaggerFile(buffer);
+            this.setStatus(HTTP_CODES.OK);
+            return apis.map(el => el.info.get());
+        } catch (error) {
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+}

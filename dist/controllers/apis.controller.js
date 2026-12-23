@@ -188,6 +188,21 @@ let APIController = class APIController extends tsoa_1.Controller {
             return { message: error.message };
         }
     }
+    async importPortofolioSwaggerFromUrl(req, data) {
+        try {
+            const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
+            if (!isAdmin)
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            const buffer = await apiService.fetchSwaggerFile(data?.url);
+            const apis = await services_1.PortofolioService.getInstance().uploadSwaggerFile(buffer);
+            this.setStatus(constant_1.HTTP_CODES.OK);
+            return apis.map(el => el.info.get());
+        }
+        catch (error) {
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
     //////////////////////////////////////////
     //              BUILDING                //
     //////////////////////////////////////////
@@ -222,11 +237,7 @@ let APIController = class APIController extends tsoa_1.Controller {
     }
     async getBosApiRouteById(req, id) {
         try {
-            const tokenInfo = await (0, authentication_1.checkAndGetTokenInfo)(req);
-            const profileId = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId;
-            const isApp = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId ? false : true;
-            const instance = isApp ? services_1.AppProfileService.getInstance() : services_1.UserProfileService.getInstance();
-            const profile = await instance.getProfileNode(profileId);
+            const profile = await (0, authentication_1.getProfileNode)(req);
             const node = await authorization_service_1.default.getInstance().profileHasAccessToNode(profile, id);
             if (node) {
                 this.setStatus(constant_1.HTTP_CODES.OK);
@@ -296,6 +307,21 @@ let APIController = class APIController extends tsoa_1.Controller {
             return { message: error.message };
         }
     }
+    async importBosSwaggerFromUrl(req, data) {
+        try {
+            const isAdmin = await (0, authentication_1.checkIfItIsAdmin)(req);
+            if (!isAdmin)
+                throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
+            const buffer = await apiService.fetchSwaggerFile(data?.url);
+            const apis = await services_1.BuildingService.getInstance().uploadSwaggerFile(buffer);
+            this.setStatus(constant_1.HTTP_CODES.OK);
+            return apis.map(el => el.info.get());
+        }
+        catch (error) {
+            this.setStatus(error.code || constant_1.HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
 };
 exports.APIController = APIController;
 __decorate([
@@ -354,6 +380,15 @@ __decorate([
 ], APIController.prototype, "uploadPortofolioSwaggerFile", null);
 __decorate([
     (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
+    (0, tsoa_1.Post)("/import_portofolio_apis_routes_from_url"),
+    __param(0, (0, tsoa_1.Request)()),
+    __param(1, (0, tsoa_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], APIController.prototype, "importPortofolioSwaggerFromUrl", null);
+__decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
     (0, tsoa_1.Post)("/create_bos_api_route"),
     __param(0, (0, tsoa_1.Request)()),
     __param(1, (0, tsoa_1.Body)()),
@@ -406,10 +441,18 @@ __decorate([
     __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", Promise)
 ], APIController.prototype, "uploadBosSwaggerFile", null);
+__decorate([
+    (0, tsoa_1.Security)(constant_1.SECURITY_NAME.bearerAuth),
+    (0, tsoa_1.Post)("/import_bos_apis_routes_from_url"),
+    __param(0, (0, tsoa_1.Request)()),
+    __param(1, (0, tsoa_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], APIController.prototype, "importBosSwaggerFromUrl", null);
 exports.APIController = APIController = __decorate([
     (0, tsoa_1.Route)("/api/v1/pam/"),
     (0, tsoa_1.Tags)("Apis"),
     __metadata("design:paramtypes", [])
 ], APIController);
-exports.default = new APIController();
 //# sourceMappingURL=apis.controller.js.map

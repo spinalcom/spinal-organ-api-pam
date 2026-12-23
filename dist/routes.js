@@ -236,7 +236,7 @@ const models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "HTTP_CODES": {
         "dataType": "refEnum",
-        "enums": [200, 201, 202, 400, 401, 403, 404, 410, 429, 500, 502, 302],
+        "enums": [200, 201, 202, 400, 401, 403, 404, 409, 410, 429, 500, 502, 302],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ILocation": {
@@ -259,6 +259,7 @@ const models = {
             "clientSecret": { "dataType": "string" },
             "address": { "dataType": "string", "required": true },
             "description": { "dataType": "string", "required": true },
+            "authPlatformId": { "dataType": "string" },
             "tokenToUse": { "dataType": "string" },
             "cpProfileName": { "dataType": "string" },
             "location": { "ref": "ILocation" },
@@ -269,6 +270,65 @@ const models = {
     "IEditBuilding": {
         "dataType": "refAlias",
         "type": { "dataType": "intersection", "subSchemas": [{ "ref": "IBuilding" }, { "dataType": "nestedObjectLiteral", "nestedProperties": { "unauthorizeApiIds": { "dataType": "array", "array": { "dataType": "string" } }, "unauthorizeAppIds": { "dataType": "array", "array": { "dataType": "string" } }, "authorizeApiIds": { "dataType": "array", "array": { "dataType": "string" } }, "authorizeAppIds": { "dataType": "array", "array": { "dataType": "string" } } } }], "validators": {} },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IFoundBuilding": {
+        "dataType": "refObject",
+        "properties": {
+            "name": { "dataType": "string", "required": true },
+            "address": { "dataType": "string", "required": true },
+            "bosUrl": { "dataType": "string", "required": true },
+            "apiUrl": { "dataType": "string", "required": true },
+            "floors": { "dataType": "double", "required": true },
+            "area": { "dataType": "double", "required": true },
+            "indicatorProfiles": { "dataType": "array", "array": { "dataType": "string" }, "required": true },
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IFoundAddress": {
+        "dataType": "refObject",
+        "properties": {
+            "label": { "dataType": "string", "required": true },
+            "lat": { "dataType": "double", "required": true },
+            "lng": { "dataType": "double", "required": true },
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IBuildingDeniedReason": {
+        "dataType": "refAlias",
+        "type": { "dataType": "union", "subSchemas": [{ "dataType": "enum", "enums": ["not-allowed"] }, { "dataType": "enum", "enums": ["not-registered"] }, { "dataType": "enum", "enums": ["refused"] }, { "dataType": "enum", "enums": ["auth-link"] }], "validators": {} },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IBuildingConnection": {
+        "dataType": "refObject",
+        "properties": {
+            "status": { "dataType": "union", "subSchemas": [{ "dataType": "enum", "enums": ["connected"] }, { "dataType": "enum", "enums": ["denied"] }, { "dataType": "enum", "enums": ["unreachable"] }], "required": true },
+            "floors": { "dataType": "double" },
+            "area": { "dataType": "double" },
+            "reason": { "ref": "IBuildingDeniedReason" },
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IBuildingConnectionTest": {
+        "dataType": "refObject",
+        "properties": {
+            "apiUrl": { "dataType": "string", "required": true },
+            "tokenToUse": { "dataType": "string" },
+            "buildingId": { "dataType": "string" },
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "IBuildingOpening": {
+        "dataType": "refObject",
+        "properties": {
+            "url": { "dataType": "string", "required": true },
+            "signedIn": { "dataType": "boolean", "required": true },
+        },
+        "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "IPortofolioInfo": {
@@ -293,9 +353,14 @@ const models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "Partial_IBuilding_": {
+        "dataType": "refAlias",
+        "type": { "dataType": "nestedObjectLiteral", "nestedProperties": { "name": { "dataType": "string" }, "aliasName": { "dataType": "string" }, "bosUrl": { "dataType": "string" }, "apiUrl": { "dataType": "string" }, "clientId": { "dataType": "string" }, "clientSecret": { "dataType": "string" }, "address": { "dataType": "string" }, "description": { "dataType": "string" }, "authPlatformId": { "dataType": "string" }, "tokenToUse": { "dataType": "string" }, "cpProfileName": { "dataType": "string" }, "location": { "ref": "ILocation" } }, "validators": {} },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "IBuildingCreation": {
         "dataType": "refAlias",
-        "type": { "dataType": "intersection", "subSchemas": [{ "ref": "IBuilding" }, { "dataType": "nestedObjectLiteral", "nestedProperties": { "apiIds": { "dataType": "array", "array": { "dataType": "string" } }, "appIds": { "dataType": "array", "array": { "dataType": "string" } } } }], "validators": {} },
+        "type": { "dataType": "intersection", "subSchemas": [{ "ref": "Partial_IBuilding_" }, { "dataType": "nestedObjectLiteral", "nestedProperties": { "apiIds": { "dataType": "array", "array": { "dataType": "string" } }, "appIds": { "dataType": "array", "array": { "dataType": "string" } }, "apiUrl": { "dataType": "string", "required": true } } }], "validators": {} },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "WEBSOCKET_STATE": {
@@ -439,6 +504,24 @@ function RegisterRoutes(app) {
         }
     });
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    app.post('/api/v1/pam/import_portofolio_apis_routes_from_url', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController)), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController.prototype.importPortofolioSwaggerFromUrl)), function APIController_importPortofolioSwaggerFromUrl(request, response, next) {
+        const args = {
+            req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
+            data: { "in": "body", "name": "data", "required": true, "dataType": "nestedObjectLiteral", "nestedProperties": { "url": { "dataType": "string", "required": true } } },
+        };
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        let validatedArgs = [];
+        try {
+            validatedArgs = getValidatedArgs(args, request, response);
+            const controller = new apis_controller_1.APIController();
+            const promise = controller.importPortofolioSwaggerFromUrl.apply(controller, validatedArgs);
+            promiseHandler(controller, promise, response, undefined, next);
+        }
+        catch (err) {
+            return next(err);
+        }
+    });
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     app.post('/api/v1/pam/create_bos_api_route', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController)), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController.prototype.createBosApiRoute)), function APIController_createBosApiRoute(request, response, next) {
         const args = {
             req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
@@ -540,6 +623,24 @@ function RegisterRoutes(app) {
             validatedArgs = getValidatedArgs(args, request, response);
             const controller = new apis_controller_1.APIController();
             const promise = controller.uploadBosSwaggerFile.apply(controller, validatedArgs);
+            promiseHandler(controller, promise, response, undefined, next);
+        }
+        catch (err) {
+            return next(err);
+        }
+    });
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    app.post('/api/v1/pam/import_bos_apis_routes_from_url', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController)), ...((0, runtime_1.fetchMiddlewares)(apis_controller_1.APIController.prototype.importBosSwaggerFromUrl)), function APIController_importBosSwaggerFromUrl(request, response, next) {
+        const args = {
+            req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
+            data: { "in": "body", "name": "data", "required": true, "dataType": "nestedObjectLiteral", "nestedProperties": { "url": { "dataType": "string", "required": true } } },
+        };
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        let validatedArgs = [];
+        try {
+            validatedArgs = getValidatedArgs(args, request, response);
+            const controller = new apis_controller_1.APIController();
+            const promise = controller.importBosSwaggerFromUrl.apply(controller, validatedArgs);
             promiseHandler(controller, promise, response, undefined, next);
         }
         catch (err) {
@@ -1604,6 +1705,60 @@ function RegisterRoutes(app) {
         }
     });
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    app.post('/api/v1/pam/find_building', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.findBuilding)), function BuildingController_findBuilding(request, response, next) {
+        const args = {
+            req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
+            body: { "in": "body", "name": "body", "required": true, "dataType": "nestedObjectLiteral", "nestedProperties": { "apiUrl": { "dataType": "string", "required": true } } },
+        };
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        let validatedArgs = [];
+        try {
+            validatedArgs = getValidatedArgs(args, request, response);
+            const controller = new building_controller_1.BuildingController();
+            const promise = controller.findBuilding.apply(controller, validatedArgs);
+            promiseHandler(controller, promise, response, undefined, next);
+        }
+        catch (err) {
+            return next(err);
+        }
+    });
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    app.post('/api/v1/pam/search_address', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.searchAddress)), function BuildingController_searchAddress(request, response, next) {
+        const args = {
+            req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
+            body: { "in": "body", "name": "body", "required": true, "dataType": "nestedObjectLiteral", "nestedProperties": { "worldwide": { "dataType": "boolean" }, "address": { "dataType": "string", "required": true } } },
+        };
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        let validatedArgs = [];
+        try {
+            validatedArgs = getValidatedArgs(args, request, response);
+            const controller = new building_controller_1.BuildingController();
+            const promise = controller.searchAddress.apply(controller, validatedArgs);
+            promiseHandler(controller, promise, response, undefined, next);
+        }
+        catch (err) {
+            return next(err);
+        }
+    });
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    app.post('/api/v1/pam/test_building_connection', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.testBuildingConnection)), function BuildingController_testBuildingConnection(request, response, next) {
+        const args = {
+            req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
+            data: { "in": "body", "name": "data", "required": true, "ref": "IBuildingConnectionTest" },
+        };
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        let validatedArgs = [];
+        try {
+            validatedArgs = getValidatedArgs(args, request, response);
+            const controller = new building_controller_1.BuildingController();
+            const promise = controller.testBuildingConnection.apply(controller, validatedArgs);
+            promiseHandler(controller, promise, response, undefined, next);
+        }
+        catch (err) {
+            return next(err);
+        }
+    });
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     app.post('/api/v1/pam/add_app_to_building/:buildingId', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.addAppToBuilding)), function BuildingController_addAppToBuilding(request, response, next) {
         const args = {
             req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
@@ -1735,7 +1890,7 @@ function RegisterRoutes(app) {
         }
     });
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    app.get('/api/v1/pam/get_apiRoute_from_building/:buildingId/:apiId', ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.getApiFromBuilding)), function BuildingController_getApiFromBuilding(request, response, next) {
+    app.get('/api/v1/pam/get_apiRoute_from_building/:buildingId/:apiId', authenticateMiddleware([{ "bearerAuth": [] }]), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController)), ...((0, runtime_1.fetchMiddlewares)(building_controller_1.BuildingController.prototype.getApiFromBuilding)), function BuildingController_getApiFromBuilding(request, response, next) {
         const args = {
             req: { "in": "request", "name": "req", "required": true, "dataType": "object" },
             buildingId: { "in": "path", "name": "buildingId", "required": true, "dataType": "string" },

@@ -6,7 +6,7 @@ import { ValidateError } from 'tsoa';
 import { HTTP_CODES, routesToProxy } from '../constant';
 import * as path from 'path';
 import * as swaggerUi from 'swagger-ui-express';
-import { AuthError } from '../security/AuthError';
+import { AuthError, OtherError } from '../security/AuthError';
 var proxy = require('express-http-proxy');
 
 
@@ -72,6 +72,10 @@ export function errorHandler(err: unknown, req: express.Request, res: express.Re
 
     if (err instanceof AuthError) {
         return res.status(HTTP_CODES.UNAUTHORIZED).send({ message: err.message });
+    }
+
+    if (err instanceof OtherError) {
+        return res.status(err.code).send({ message: err.message });
     }
 
     if (err instanceof Error) {

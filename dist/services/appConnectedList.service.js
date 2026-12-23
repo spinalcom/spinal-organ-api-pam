@@ -31,6 +31,8 @@ const axios_1 = __importDefault(require("axios"));
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
 const constant_1 = require("../constant");
 const authentification_service_1 = require("./authentification.service");
+const logRequestError_1 = require("../utils/logRequestError");
+const authAnswer_1 = require("../utils/authAnswer");
 /**
  * Service class to manage the list of connected applications.
  * Handles initialization of the application context, authentication of applications,
@@ -70,7 +72,7 @@ class AppListService {
         // throw new AuthError(`This authentication method is deprecated. Please use the new authentication method.`);
         const authPlatformInfo = await this._getAuthPlateformInfo();
         const url = `${authPlatformInfo.urlAdmin}/applications/login`;
-        return axios_1.default.post(url, application).then(async (result) => {
+        return axios_1.default.post(url, application, { timeout: authAnswer_1.AUTH_TIMEOUT }).then(async (result) => {
             const data = result.data;
             data.profile = await this._getProfileInfoInAuth(data.token, authPlatformInfo);
             data.userInfo = await this._getApplicationInfoInAuth(data.applicationId, authPlatformInfo, data.token);
@@ -83,7 +85,8 @@ class AppListService {
                 data
             };
         }).catch(err => {
-            console.error(err);
+            (0, authAnswer_1.throwIfAuthDoesNotAnswer)(err);
+            (0, logRequestError_1.logRequestError)("Application login refused by Auth", err);
             return {
                 code: constant_1.HTTP_CODES.UNAUTHORIZED,
                 data: "bad credential"
@@ -154,7 +157,7 @@ class AppListService {
         return axios_1.default.get(`${adminCredential.urlAdmin}/applications/${applicationId}`, config).then((result) => {
             return result.data;
         }).catch((err) => {
-            console.error(err);
+            (0, logRequestError_1.logRequestError)("Could not get the application from Auth", err);
         });
     }
     /**

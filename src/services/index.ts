@@ -28,6 +28,7 @@ export * from './apps.service';
 export * from './appProfile.service';
 export * from './userProfile.service';
 export * from './building.service';
+export * from './address.service';
 export * from './organList.service';
 export * from './role.service';
 export * from './digitalTwin.service';

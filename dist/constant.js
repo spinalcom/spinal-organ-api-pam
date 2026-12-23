@@ -174,6 +174,7 @@ var HTTP_CODES;
     HTTP_CODES[HTTP_CODES["UNAUTHORIZED"] = 401] = "UNAUTHORIZED";
     HTTP_CODES[HTTP_CODES["FORBIDDEN"] = 403] = "FORBIDDEN";
     HTTP_CODES[HTTP_CODES["NOT_FOUND"] = 404] = "NOT_FOUND";
+    HTTP_CODES[HTTP_CODES["CONFLICT"] = 409] = "CONFLICT";
     HTTP_CODES[HTTP_CODES["GONE"] = 410] = "GONE";
     HTTP_CODES[HTTP_CODES["TOO_MANY_REQUESTS"] = 429] = "TOO_MANY_REQUESTS";
     HTTP_CODES[HTTP_CODES["INTERNAL_ERROR"] = 500] = "INTERNAL_ERROR";
@@ -185,6 +186,9 @@ var SECURITY_MESSAGES;
     SECURITY_MESSAGES["INVALID_TOKEN"] = "Invalid or expired token !";
     SECURITY_MESSAGES["UNAUTHORIZED"] = "Unauthorized";
     SECURITY_MESSAGES["NO_PROFILE_FOUND"] = "No Profile found for this token";
+    SECURITY_MESSAGES["AUTH_NO_ANSWER"] = "The authentication platform does not answer";
+    SECURITY_MESSAGES["BUILDING_NO_ANSWER"] = "The building does not answer";
+    SECURITY_MESSAGES["UNKNOWN_IN_BUILDING"] = "The building does not know this application: give it a profile on the platform of the building, in Auth";
 })(SECURITY_MESSAGES || (exports.SECURITY_MESSAGES = SECURITY_MESSAGES = {}));
 var SECURITY_NAME;
 (function (SECURITY_NAME) {

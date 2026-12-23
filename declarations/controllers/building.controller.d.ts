@@ -1,4 +1,4 @@
-import { IApiRoute, IApp, IBuilding, IEditBuilding } from "../interfaces";
+import { IApiRoute, IApp, IBuilding, IBuildingConnection, IBuildingConnectionTest, IEditBuilding, IFoundAddress, IFoundBuilding } from "../interfaces";
 import { Controller } from "tsoa";
 import * as express from 'express';
 export declare class BuildingController extends Controller {
@@ -18,6 +18,23 @@ export declare class BuildingController extends Controller {
         message: string;
     }>;
     editBuilding(req: express.Request, id: string, data: IEditBuilding): Promise<IBuilding | {
+        message: string;
+    }>;
+    /** Checks that a building exists in auth and reads its information, to fill the form before it is added. */
+    findBuilding(req: express.Request, body: {
+        apiUrl: string;
+    }): Promise<IFoundBuilding | {
+        message: string;
+    }>;
+    /** The addresses that match a text, with their position. worldwide: not only in France; not to be used while typing. */
+    searchAddress(req: express.Request, body: {
+        address: string;
+        worldwide?: boolean;
+    }): Promise<IFoundAddress[] | {
+        message: string;
+    }>;
+    /** Reads the API of a building with the values of the form, before they are saved. */
+    testBuildingConnection(req: express.Request, data: IBuildingConnectionTest): Promise<IBuildingConnection | {
         message: string;
     }>;
     addAppToBuilding(req: express.Request, buildingId: string, data: {

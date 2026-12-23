@@ -27,17 +27,33 @@ import { Server as HttpServer } from "http";
 import { SpinalNode } from "spinal-env-viewer-graph-service";
 import { SECURITY_MESSAGES } from "../../constant";
 import { WebsocketLogsService, AuthentificationService, BuildingService, TokenService, SEND_EVENT, RECEIVE_EVENT } from "../../services";
-import { profileHasAccessToBuilding } from "../bos/utils";
+import { isUnknownInBuilding, profileHasAccessToBuilding } from "../bos/utils";
 import { Server, Socket } from "socket.io";
 import { CONNECTION_EVENT, DISCONNECTION_EVENT } from "spinal-service-pubsub-logs";
 import { v4 as uuidv4 } from "uuid";
+import { logRequestError } from "../../utils/logRequestError";
+import { OtherError } from "../../security/AuthError";
 import { getBrowserAuthToken, isAllowedBrowserOrigin } from "../../security/session";
 
 const SocketClient = require("socket.io-client");
 
 const logInstance = WebsocketLogsService.getInstance();
 
+/** who is connected: Auth only puts "userInfo" in the token of a user that has a single platform */
+function callerInfo(tokenInfo: any): { id: string; userName: string } {
+  const { userInfo, userId, applicationId, userName } = tokenInfo;
+  return { id: userInfo?.id || userId || applicationId, userName: userInfo?.userName || userInfo?.name || userName };
+}
+
+interface IOpenConnection {
+  token: string;
+  buildingId: string;
+  clientSocket: Socket;
+  bosSocket: Socket;
+}
+
 export default class WebSocketServer {
+  private _openConnections: Set<IOpenConnection> = new Set();
   private _io: Server;
   private _clientToServer: Map<string, Socket> = new Map();
   private _serverToClient: Map<string, Socket> = new Map();
@@ -64,6 +80,44 @@ export default class WebSocketServer {
   public async initialize(): Promise<void> {
     this._initNameSpace();
     this._initMiddleware();
+    this._scheduleAccessCheck();
+  }
+
+  /** access is checked when a client connects, then regularly: it may be withdrawn while the connection is open */
+  private _scheduleAccessCheck() {
+    const delay = parseInt(process.env.WEBSOCKET_ACCESS_CHECK_TIME) || 30 * 1000;
+    setTimeout(async () => {
+      await this._closeForbiddenConnections().catch((error) => logRequestError("Could not check the open connections", error));
+      this._scheduleAccessCheck();
+    }, delay).unref();
+  }
+
+  private async _closeForbiddenConnections() {
+    const tokens: Map<string, Promise<any>> = new Map(); // a client may have several connections
+
+    await Promise.all([...this._openConnections].map(async (connection) => {
+      const { token, buildingId, clientSocket, bosSocket } = connection;
+      if (clientSocket.connected) {
+        if (!tokens.has(token)) tokens.set(token, this._checkToken(token));
+        if (await this._isStillAllowed(tokens.get(token), buildingId)) return;
+      }
+
+      this._openConnections.delete(connection);
+      clientSocket.disconnect();
+      bosSocket.disconnect();
+    }));
+  }
+
+  private async _isStillAllowed(token: Promise<any>, buildingId: string): Promise<boolean> {
+    try {
+      const tokenInfo = await token;
+      const building = await BuildingService.getInstance().getBuildingById(buildingId);
+      if (!building) return false;
+      await this._checkIfUserHasAccess(tokenInfo, building);
+      return true;
+    } catch (error) {
+      return error instanceof OtherError; // Auth does not answer: that withdraws nothing
+    }
   }
 
   private _initNameSpace() {
@@ -84,6 +138,7 @@ export default class WebSocketServer {
         const access = await this._checkIfUserHasAccess(tokenInfo, building);
         const client = await this._createClient(building, socket, tokenInfo);
         this._associateClientAndServer(client, socket);
+        this._openConnections.add({ token: tokenInfo.token, buildingId: building.getId().get(), clientSocket: socket, bosSocket: client });
 
         // }
       } catch (error) {
@@ -106,6 +161,10 @@ export default class WebSocketServer {
     const token = auth?.token || header?.token || query?.token || getBrowserAuthToken({ headers: headers || {} });
     if (!token) throw new Error(SECURITY_MESSAGES.INVALID_TOKEN);
 
+    return this._checkToken(token);
+  }
+
+  private async _checkToken(token: string): Promise<any> {
     const tokenInfo: any = await TokenService.getInstance().tokenIsValid(token);
     if (!tokenInfo) throw new Error(SECURITY_MESSAGES.INVALID_TOKEN);
     return tokenInfo;
@@ -139,22 +198,23 @@ export default class WebSocketServer {
     const sessionId = uuidv4();
     const token = tokenInfo.token;
 
-    if (sessionId) this._sessionToUserInfo.set(sessionId, tokenInfo.userInfo);
+    const userInfo = callerInfo(tokenInfo);
+    if (sessionId) this._sessionToUserInfo.set(sessionId, userInfo);
 
     return new Promise((resolve, reject) => {
       const api_url = building.info.apiUrl.get();
       const client = SocketClient(api_url, {
         auth: { token, sessionId, building: building?.info?.get() },
-        // transports: ["websocket"],
+        transports: ["websocket"], // the only one bos_config accepts
         reconnection: false,
       });
 
       client.on("connect", () => {
-        console.log(tokenInfo?.userInfo?.name || tokenInfo?.userInfo?.id, "is connected");
+        console.log(userInfo.userName || userInfo.id, "is connected");
       });
 
       client.on("session_created", async (id) => {
-        this._sessionToUserInfo.set(id, tokenInfo.userInfo);
+        this._sessionToUserInfo.set(id, userInfo);
 
         socket.emit("session_created", id);
         client["sessionId"] = id;
@@ -163,7 +223,13 @@ export default class WebSocketServer {
         resolve(client);
       });
 
-      client.on("connect_error", (err) => reject(err));
+      client.on("connect_error", (err) => {
+        client.close();
+        if (err.type === "TransportError" || err.message === "timeout") return reject(new Error(SECURITY_MESSAGES.BUILDING_NO_ANSWER));
+
+        const unknown = TokenService.getInstance().isAppToken(tokenInfo) && isUnknownInBuilding(err.message);
+        reject(unknown ? new Error(SECURITY_MESSAGES.UNKNOWN_IN_BUILDING) : err);
+      });
     });
   }
 
@@ -270,6 +336,14 @@ export default class WebSocketServer {
   }
 
   private _createWebsocketLog(socket: Socket, eventName: string, dataSent: any, userInfo: any, type: string) {
+    try {
+      return this._addWebsocketLog(socket, eventName, dataSent, userInfo, type);
+    } catch (error) {
+      logRequestError("Could not write the websocket log", error); // the values go on
+    }
+  }
+
+  private _addWebsocketLog(socket: Socket, eventName: string, dataSent: any, userInfo: any, type: string) {
     const buildingId = (socket as any).auth.building.id;
     const building = this._buildingMap.get(buildingId);
 

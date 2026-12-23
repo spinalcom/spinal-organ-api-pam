@@ -22,11 +22,16 @@
  * with this file. If not, see
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.APIService = void 0;
+const axios_1 = __importDefault(require("axios"));
 const constant_1 = require("../constant");
 const spinal_env_viewer_graph_service_1 = require("spinal-env-viewer-graph-service");
 const authorizationUtils_1 = require("../utils/authorizationUtils");
+const apiRoute_1 = require("../utils/apiRoute");
 /**
  * Service for managing API routes in the SpinalCom system.
  * Handles CRUD operations for API routes, Swagger file uploads, and context/group management.
@@ -119,18 +124,9 @@ class APIService {
     async getApiRouteByRoute(apiRoute, routeGroupType) {
         const routeGroup = await this._getOrCreateRoutesGroup(routeGroupType);
         // Remove query parameters for matching
-        if (apiRoute.route.includes("?"))
-            apiRoute.route = apiRoute.route.substring(0, apiRoute.route.indexOf('?'));
         const routesInGroup = await routeGroup.getChildrenInContext(this.context);
-        return routesInGroup.find(routeNode => {
-            const { route, method } = routeNode.info.get();
-            if (route && method && method.toLowerCase() === apiRoute.method.toLowerCase()) { // Check if method matches
-                // Format the route to a regular expression for matching
-                const routeFormatted = this._formatRouteAsRegexp(route);
-                return apiRoute.route.match(routeFormatted);
-            }
-            return false;
-        });
+        const key = (0, apiRoute_1.routeKey)(apiRoute.method, apiRoute.route);
+        return routesInGroup.find((routeNode) => (0, apiRoute_1.routeKey)(routeNode.info.method?.get(), routeNode.info.route?.get()) === key);
     }
     /**
      * Retrieves all API route nodes under the specified parent type group.
@@ -158,6 +154,41 @@ class APIService {
      * @param buffer Swagger file buffer
      * @param routeGroupType Parent group type ("BuildingApis" or "PortofolioApis")
      */
+    /**
+     * Fetches a swagger (OpenAPI) file from its URL, for createRoutesFromSwaggerFile: the API fetches it,
+     * so that the API giving it needs no CORS rule for the portal. http(s) only, no redirect, 10 MB at most.
+     * @param url - The URL of the swagger file, e.g. https://api.example.com/swagger.json
+     * @returns A promise that resolves to the file's content.
+     */
+    async fetchSwaggerFile(url) {
+        let parsed;
+        try {
+            parsed = new URL(String(url || "").trim());
+        }
+        catch (error) {
+            throw { code: 400, message: "Invalid URL" };
+        }
+        if (!["http:", "https:"].includes(parsed.protocol))
+            throw { code: 400, message: "The URL must start with http:// or https://" };
+        const response = await axios_1.default.get(parsed.toString(), {
+            responseType: "arraybuffer",
+            timeout: 15_000,
+            maxRedirects: 0,
+            maxContentLength: 10 * 1024 * 1024,
+            headers: { Accept: "application/json" },
+        }).catch((error) => {
+            const status = error?.response?.status;
+            throw { code: 400, message: status ? `The URL answered ${status}` : "The URL could not be reached" };
+        });
+        const buffer = Buffer.from(response.data);
+        try {
+            JSON.parse(buffer.toString());
+        }
+        catch (error) {
+            throw { code: 400, message: "The URL does not give a JSON swagger file" };
+        }
+        return buffer;
+    }
     async createRoutesFromSwaggerFile(buffer, routeGroupType) {
         const swaggerData = await this._readBuffer(buffer);
         const routes = await this._formatSwaggerFile(swaggerData);
@@ -205,13 +236,14 @@ class APIService {
             const data = [];
             for (const key in paths) {
                 if (Object.prototype.hasOwnProperty.call(paths, key)) {
-                    const method = this._getRequestMethod(paths[key]);
-                    data.push({
-                        route: key,
-                        method: method && method.toUpperCase(),
-                        tag: this._getRequestTags(paths[key][method]),
-                        scope: this._getRequestScope(paths[key][method])
-                    });
+                    for (const method of this._getRequestMethods(paths[key])) {
+                        data.push({
+                            route: key,
+                            method: method.toUpperCase(),
+                            tag: this._getRequestTags(paths[key][method]),
+                            scope: this._getRequestScope(paths[key][method])
+                        });
+                    }
                 }
             }
             return data;
@@ -224,14 +256,10 @@ class APIService {
      * Gets the HTTP method from a Swagger path object.
      * @param path Swagger path object
      */
-    _getRequestMethod(path) {
-        const keys = Object.keys(path);
-        return keys.length > 0 && keys[0];
+    // a path may also hold "parameters", "summary"...
+    _getRequestMethods(path) {
+        return Object.keys(path).filter((key) => /^(get|post|put|patch|delete|head|options)$/i.test(key));
     }
-    /**
-     * Gets the first tag from a Swagger path data object.
-     * @param item Swagger path data
-     */
     _getRequestTags(item) {
         return (item.tags && item.tags[0]) || "";
     }
@@ -251,16 +279,6 @@ class APIService {
      */
     _readBuffer(buffer) {
         return JSON.parse(buffer.toString());
-    }
-    /**
-     * Formats a route string into a regular expression for matching.
-     * @param route Route string
-     */
-    _formatRouteAsRegexp(route) {
-        if (route.includes("?"))
-            route = route.substring(0, route.indexOf('?'));
-        const routeFormatted = route.replace(/\{(.*?)\}/g, (el) => '(.*?)');
-        return new RegExp(`^${routeFormatted}$`);
     }
 }
 exports.APIService = APIService;

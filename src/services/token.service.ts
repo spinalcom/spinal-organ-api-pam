@@ -23,7 +23,7 @@
  */
 
 import { SpinalContext, SpinalGraph, SpinalNode } from "spinal-env-viewer-graph-service";
-import { TOKEN_LIST_CONTEXT_TYPE, TOKEN_LIST_CONTEXT_NAME, TOKEN_TYPE, PTR_LST_TYPE, TOKEN_RELATION_NAME } from "../constant";
+import { TOKEN_LIST_CONTEXT_TYPE, TOKEN_LIST_CONTEXT_NAME, TOKEN_TYPE, PTR_LST_TYPE, TOKEN_RELATION_NAME, HTTP_CODES, SECURITY_MESSAGES } from "../constant";
 import { Model } from 'spinal-core-connectorjs_type';
 import { AdminProfileService } from "./adminProfile.service";
 import * as jwt from "jsonwebtoken";
@@ -33,6 +33,8 @@ import * as cron from 'node-cron';
 import { AuthentificationService } from "./authentification.service";
 import axios from "axios";
 import { AppListService } from "./appConnectedList.service";
+import { AuthError } from "../security/AuthError";
+import { AUTH_TIMEOUT, throwIfAuthDoesNotAnswer } from "../utils/authAnswer";
 
 export class TokenService {
     private static instance: TokenService;
@@ -276,10 +278,15 @@ export class TokenService {
     public async verifyTokenInAuthPlatform(token: string, actor?: "user" | "app" | "code") {
         const authAdmin = await AuthentificationService.getInstance().getPamCredentials();
 
-        return axios.post(`${authAdmin.urlAdmin}/tokens/verifyToken`, { tokenParam: token, platformId: authAdmin.idPlateform, actor }).then(async(result) => {
+        return axios.post(`${authAdmin.urlAdmin}/tokens/verifyToken`, { tokenParam: token, platformId: authAdmin.idPlateform, actor }, { timeout: AUTH_TIMEOUT }).then(async(result) => {
             let data = result.data;
             if(data.applicationId) data.userInfo = await AppListService.getInstance()._getApplicationInfoInAuth(data.applicationId, authAdmin, data.token);
             return data;
+        }).catch((error) => {
+            throwIfAuthDoesNotAnswer(error);
+            if (!error?.response) throw error;
+            const hasNoProfile = error.response.status === HTTP_CODES.FORBIDDEN;
+            throw new AuthError(hasNoProfile ? SECURITY_MESSAGES.NO_PROFILE_FOUND : SECURITY_MESSAGES.INVALID_TOKEN);
         })
     }
 
@@ -312,7 +319,10 @@ export class TokenService {
      * @memberof TokenService
      */
     public isAppToken(tokenInfo: any): boolean {
-        return tokenInfo && tokenInfo.profile.hasOwnProperty("appProfileBosConfigId");
+        const profile = tokenInfo?.profile || {};
+        if (profile.profileId || profile.userProfileBosConfigId) return false; // the code of a user also has an applicationId
+
+        return Boolean(tokenInfo?.applicationId || profile.hasOwnProperty("appProfileBosConfigId"));
     }
 
     /**

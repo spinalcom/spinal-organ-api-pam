@@ -22,8 +22,8 @@
  * <http://resources.spinalcom.com/licenses.pdf>.
  */
 
-import { BuildingService } from "../services";
-import { IApiRoute, IApp, IBuilding, IEditBuilding } from "../interfaces";
+import { AddressService, BuildingService } from "../services";
+import { IApiRoute, IApp, IBuilding, IBuildingConnection, IBuildingConnectionTest, IEditBuilding, IFoundAddress, IFoundBuilding } from "../interfaces";
 import { Body, Controller, Path, Post, Route, Tags, Put, Get, Delete, UploadedFile, Security, Request } from "tsoa";
 import { HTTP_CODES, SECURITY_MESSAGES, SECURITY_NAME } from "../constant";
 import { checkIfItIsAdmin, getProfileNode } from "../security/authentication";
@@ -105,11 +105,16 @@ export class BuildingController extends Controller {
             const isAdmin = await checkIfItIsAdmin(req);
             if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 
-            await serviceInstance.deleteBuildingById(id);
+            const deleted = await serviceInstance.deleteBuildingById(id);
+            if (!deleted) {
+                this.setStatus(HTTP_CODES.NOT_FOUND);
+                return { message: `no building found for ${id}` };
+            }
+
             this.setStatus(HTTP_CODES.OK);
             return { message: "building deleted" };
         } catch (error) {
-            this.setStatus(HTTP_CODES.INTERNAL_ERROR)
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
         }
     }
@@ -122,9 +127,6 @@ export class BuildingController extends Controller {
             const isAdmin = await checkIfItIsAdmin(req);
             if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
 
-
-            // await serviceInstance.set(data);
-
             const node = await serviceInstance.updateBuilding(id, data);
             if (node) {
                 const data = await formatBuildingStructure(node);
@@ -135,7 +137,61 @@ export class BuildingController extends Controller {
             this.setStatus(HTTP_CODES.NOT_FOUND);
             return { message: `no building found for ${id}` };
         } catch (error) {
-            this.setStatus(HTTP_CODES.INTERNAL_ERROR)
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+
+
+    /** Checks that a building exists in auth and reads its information, to fill the form before it is added. */
+    @Security(SECURITY_NAME.bearerAuth)
+    @Post("/find_building")
+    public async findBuilding(@Request() req: express.Request, @Body() body: { apiUrl: string }): Promise<IFoundBuilding | { message: string }> {
+        try {
+            const isAdmin = await checkIfItIsAdmin(req);
+            if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+
+            const building = await serviceInstance.findBuilding(body.apiUrl);
+            this.setStatus(HTTP_CODES.OK);
+            return building;
+        } catch (error) {
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+
+
+    /** The addresses that match a text, with their position. worldwide: not only in France; not to be used while typing. */
+    @Security(SECURITY_NAME.bearerAuth)
+    @Post("/search_address")
+    public async searchAddress(@Request() req: express.Request, @Body() body: { address: string; worldwide?: boolean }): Promise<IFoundAddress[] | { message: string }> {
+        try {
+            const isAdmin = await checkIfItIsAdmin(req);
+            if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+
+            const addresses = await AddressService.getInstance().search(body.address, body.worldwide);
+            this.setStatus(HTTP_CODES.OK);
+            return addresses;
+        } catch (error) {
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
+            return { message: error.message };
+        }
+    }
+
+
+    /** Reads the API of a building with the values of the form, before they are saved. */
+    @Security(SECURITY_NAME.bearerAuth)
+    @Post("/test_building_connection")
+    public async testBuildingConnection(@Request() req: express.Request, @Body() data: IBuildingConnectionTest): Promise<IBuildingConnection | { message: string }> {
+        try {
+            const isAdmin = await checkIfItIsAdmin(req);
+            if (!isAdmin) throw new AuthError(SECURITY_MESSAGES.UNAUTHORIZED);
+
+            const connection = await serviceInstance.testConnection(data);
+            this.setStatus(HTTP_CODES.OK);
+            return connection;
+        } catch (error) {
+            this.setStatus(error.code || HTTP_CODES.INTERNAL_ERROR);
             return { message: error.message };
         }
     }
@@ -285,7 +341,7 @@ export class BuildingController extends Controller {
         }
     }
 
-    // @Security(SECURITY_NAME.profile)
+    @Security(SECURITY_NAME.bearerAuth)
     @Get("/get_apiRoute_from_building/{buildingId}/{apiId}")
     public async getApiFromBuilding(@Request() req: express.Request, @Path() buildingId: string, @Path() apiId: string): Promise<IApiRoute | { message: string }> {
         try {

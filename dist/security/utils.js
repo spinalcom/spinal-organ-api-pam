@@ -24,11 +24,10 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getToken = getToken;
-exports.profileHasAccessToApi = profileHasAccessToApi;
+exports.appHasAccessToRoute = appHasAccessToRoute;
 const session_1 = require("./session");
 const appProfile_service_1 = require("../services/appProfile.service");
-const services_1 = require("../services");
-const constant_1 = require("../constant");
+const apiRoute_1 = require("../utils/apiRoute");
 /**
  * The token of the request: Authorization header (Bearer), then the token in the body, query or
  * x-access-token header, then the httpOnly session cookie of the browser (Auth secure-cookie).
@@ -46,17 +45,25 @@ function getToken(request) {
         return token;
     return (0, session_1.getBrowserAuthToken)(request);
 }
-async function profileHasAccessToApi(profile, apiUrl, method) {
-    let parentType = constant_1.PORTOFOLIO_API_GROUP_TYPE;
-    if (apiUrl.match(`(${constant_1.BOS_BASE_URI_V1}|${constant_1.BOS_BASE_URI_V1_2}|${constant_1.BOS_BASE_URI_V2})`))
-        parentType = constant_1.BUILDING_API_GROUP_TYPE;
-    const api = await services_1.APIService.getInstance().getApiRouteByRoute({ route: apiUrl, method }, parentType);
-    ;
-    if (!api)
-        return;
-    const hasAccess = await appProfile_service_1.AppProfileService.getInstance().profileHasAccessToApi(profile, api);
-    if (hasAccess)
-        return api;
+/**
+ * Whether an application may call a PAM route: it must be ticked in its profile, in the portfolio the
+ * request is about (named in the path, or holding the building named there), else in any of them.
+ * @param route path of the route as declared, with its parameters ("/api/v1/pam/get_building/:id")
+ * @param params values of these parameters
+ */
+async function appHasAccessToRoute(profileId, method, route, params) {
+    const profile = profileId && await appProfile_service_1.AppProfileService.getInstance().getProfileNode(profileId);
+    if (!profile)
+        return false;
+    const key = (0, apiRoute_1.routeKey)(method, route);
+    const isNamed = (node) => params.includes(node.getId().get());
+    const portofolios = await appProfile_service_1.AppProfileService.getInstance().getPortofolioAuthStructure(profile);
+    let concerned = portofolios.filter(({ portofolio }) => isNamed(portofolio));
+    if (concerned.length === 0)
+        concerned = portofolios.filter(({ buildings }) => buildings.some(({ building }) => isNamed(building)));
+    if (concerned.length === 0)
+        concerned = portofolios;
+    return concerned.some(({ apis }) => apis.some(({ info }) => (0, apiRoute_1.routeKey)(info.method?.get(), info.route?.get()) === key));
 }
 // async function getProfileNode(profileId: string): Promise<SpinalNode> {
 //     let profile = await UserProfileService.getInstance().getUserProfile(profileId);

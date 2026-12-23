@@ -40,7 +40,26 @@ async function expressAuthentication(request, securityName, scopes) {
     const token = (0, utils_1.getToken)(request);
     if (!token)
         throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.INVALID_TOKEN);
+    // called by the routes themselves (tsoa): an application only calls those ticked in its profile
+    if (securityName === constant_1.SECURITY_NAME.bearerAuth)
+        await checkApplicationAccess(request);
     return token;
+}
+async function checkApplicationAccess(request) {
+    let tokenInfo;
+    try {
+        tokenInfo = await checkAndGetTokenInfo(request);
+    }
+    catch (error) {
+        if (error instanceof AuthError_1.OtherError)
+            throw error; // Auth does not answer
+        throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.INVALID_TOKEN);
+    }
+    if (!services_1.TokenService.getInstance().isAppToken(tokenInfo))
+        return;
+    const access = await (0, utils_1.appHasAccessToRoute)(tokenInfo.profile?.appProfileBosConfigId, request.method, request.route.path, Object.values(request.params));
+    if (!access)
+        throw new AuthError_1.AuthError(constant_1.SECURITY_MESSAGES.UNAUTHORIZED);
 }
 async function checkIfItIsAdmin(request) {
     try {
@@ -70,12 +89,18 @@ async function getProfileId(request) {
 }
 async function getProfileNode(req) {
     const tokenInfo = await checkAndGetTokenInfo(req);
-    const profileId = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId;
-    const isApp = tokenInfo.profile.profileId || tokenInfo.profile.userProfileBosConfigId ? false : true;
+    const isApp = services_1.TokenService.getInstance().isAppToken(tokenInfo);
     const instance = isApp ? services_1.AppProfileService.getInstance() : services_1.UserProfileService.getInstance();
-    return instance.getProfileNode(profileId);
+    return instance.getProfileNode(await getProfileId(req));
 }
-async function checkAndGetTokenInfo(request) {
+// a route asks for it several times, and each verification is a request to Auth
+const verifiedTokens = new WeakMap();
+function checkAndGetTokenInfo(request) {
+    if (!verifiedTokens.has(request))
+        verifiedTokens.set(request, verifyToken(request));
+    return verifiedTokens.get(request);
+}
+async function verifyToken(request) {
     // check token validity
     const token = await expressAuthentication(request);
     const tokenInstance = services_1.TokenService.getInstance();
